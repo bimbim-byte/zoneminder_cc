@@ -65,10 +65,52 @@ DEFAULT_FUNC_TOKEN_FILE = "/app/data/func_token.txt"
 
 
 def read_api_token() -> str:
+    """Token operasi dari environment atau file (dibaca ulang tiap request)."""
+    token = (os.environ.get(FUNC_TOKEN_ENV) or "").strip()
+    if token:
+        return token
+    path = (os.environ.get(FUNC_TOKEN_FILE_ENV) or DEFAULT_FUNC_TOKEN_FILE).strip()
+    try:
+        if path and os.path.isfile(path):
+            with open(path, "r", encoding="utf-8") as fh:
+                return fh.read().strip()
+    except OSError as exc:  # pragma: no cover
+        log.warning("Gagal membaca token operasi dari %s: %s", path, exc)
+    return ""
+
+
+def request_has_api_token() -> bool:
+    """True bila request membawa FUNC_TOKEN yang cocok (fail closed bila kosong)."""
+    expected = read_api_token()
+    if not expected:
+        return False
+    supplied = (
+        request.values.get("token")
+        or request.headers.get("X-Func-Token")
+        or ""
+    ).strip()
+    if not supplied:
+        return False
+    return hmac.compare_digest(supplied, expected)
+
+# Endpoint operasi yang boleh dipanggil dari URL biasa (tanpa cookie sesi),
+# asalkan membawa FUNC_TOKEN yang benar. Dipakai saat uji beban: browser
+# tidak perlu login lebih dulu dan permintaan bisa diulang banyak kali.
+API_TOKEN_ENDPOINTS = {"cameras_function"}
+
+# Nama variabel environment / file tempat token dibaca. Nilai token TIDAK
+# pernah ditulis di kode ini maupun di .env.example (hanya nama variabelnya).
+FUNC_TOKEN_ENV = "FUNC_TOKEN"
+FUNC_TOKEN_FILE_ENV = "FUNC_TOKEN_FILE"
+DEFAULT_FUNC_TOKEN_FILE = "/app/data/func_token.txt"
+
+
+def read_api_token() -> str:
     """Token operasi dari environment atau file (dibaca ulang tiap request).
 
-    Dibaca ulang setiap request supaya token bisa diganti tanpa rebuild image:
-    cukup ubah .env (lalu restart container) atau timpa file token di data/.
+    Dibaca ulang setiap request supaya token bisa diganti tanpa rebuild
+    image: cukup ubah .env (lalu restart container) atau timpa file token di
+    data/ lalu panggil ulang URL-nya.
     """
     token = (os.environ.get(FUNC_TOKEN_ENV) or "").strip()
     if token:
@@ -77,8 +119,8 @@ def read_api_token() -> str:
     path = (os.environ.get(FUNC_TOKEN_FILE_ENV) or DEFAULT_FUNC_TOKEN_FILE).strip()
     try:
         if path and os.path.isfile(path):
-            with open(path, "r", encoding="utf-8") as fh:
-                return fh.read().strip()
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read().strip()
     except OSError as exc:  # pragma: no cover
         log.warning("Gagal membaca token operasi dari %s: %s", path, exc)
     return ""

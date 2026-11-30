@@ -1828,7 +1828,7 @@ def zm_post_monitor(path, data, retry=True, timeout=20):
     except Exception as e:
         # Timeout di sini WAJIB terbaca sebagai timeout, bukan kegagalan HTTP
         # generik: jalur URL /api/cameras/function membedakannya supaya
-        # operator tahu kamera mana yang lambat vs. yang ditolak ZoneMinder.
+        # operator tahu kamera mana yang lambat vs. ditolak ZoneMinder.
         kind = "timeout" if isinstance(e, requests.exceptions.Timeout) else ""
         log.error("ZM POST %s gagal: %s", path, e)
         return False, f"Tidak dapat menghubungi ZoneMinder: {kind or e}", {}
@@ -3290,7 +3290,7 @@ def _func_token_ok():
 
     Token dibaca dari environment FUNC_TOKEN atau file FUNC_TOKEN_FILE
     (default /app/data/func_token.txt). Bila keduanya kosong, endpoint
-    meminta login sesi biasa.
+    MENGANGGAP token tidak berlaku dan meminta login sesi biasa.
     """
     return dash_auth.request_has_api_token()
 
@@ -3308,13 +3308,13 @@ def cameras_function():
     """Kontrol triad ZM 1.38 (Capturing/Analysing/Recording) lewat URL.
 
     Dirancang untuk uji beban 100+ kamera. Tiga hal yang membuatnya tidak
-    menggantung seperti jalur UI:
+    menggantung seperti jalur UI lama:
 
       1. Tiap kamera dikirim paralel (default 8 worker), jadi satu monitor
          yang RTSP-nya macet tidak menahan monitor lain.
       2. Tiap request punya batas waktu sendiri; habis waktu dicatat sebagai
          "timeout" dan pemrosesan lanjut.
-      3. Hasilnya ringkas: success_count/failed/elapsed. Tidak ada streaming.
+      3. Hasilnya ringkas: success/failed/elapsed. Tidak ada streaming body.
 
     Contoh:
       /api/cameras/function?token=XXX
@@ -3323,10 +3323,12 @@ def cameras_function():
       /api/cameras/function?token=XXX&restore=1
       /api/cameras/function?token=XXX&dryrun=1
 
-    `capture=None` saja berarti HANYA Capturing yang dimatikan; Analysing dan
-    Recording memakai nilai kamera saat ini (partial update, tidak menimpa
-    setelan yang tidak disebut). Parameter `enabled` tidak termasuk di sini:
-    memaksa Enabled=0 mematikan zmc sekaligus monitoring kamera itu.
+    Makna `capture=None` = Capturing dimatikan untuk semua kamera. Tanpa
+    parameter itu, nilai sekarang tiap kamera DIPERTAHANKAN (partial update):
+    hijaukan Analysing saja tanpa mengubah pengaturan Capturing/Recording.
+
+    `enabled` sengaja dibiarkan apa adanya. Memaksa Enabled=0 mematikan zmc
+    (CPU memang turun, tapi juga mematikan monitoring sepenuhnya).
     """
     if not (_func_token_ok() or session.get("user")):
         return jsonify({
@@ -3335,9 +3337,10 @@ def cameras_function():
         }), 401
 
     v = request.values
-    truthy = ("1", "true", "yes", "on")
-    dry_run = str(v.get("dryrun", v.get("dry_run", "0"))).strip().lower() in truthy
-    restore = str(v.get("restore", "0")).strip().lower() in truthy
+    dry_run = str(v.get("dryrun", v.get("dry_run", "0"))).strip().lower() in (
+        "1", "true", "yes", "on",
+    )
+    restore = str(v.get("restore", "0")).strip().lower() in ("1", "true", "yes", "on")
 
     def _num(name, default, lo, hi, cast=float):
         raw = v.get(name)
@@ -3442,6 +3445,20 @@ def cameras_function():
                 ),
             }
 
+    def _plan_payload(triad, current):
+        """Payload final untuk satu kamera + triad yang perlu dicatat."""
+        enabled = "1" if current.get("enabled") else "0"
+        payload = zm138_monitor_payload({
+            "Function": derive_function_from_triad(
+                triad["capturing"], triad["analysing"], triad["recording"]
+            ),
+            "Capturing": triad["capturing"],
+            "Analysing": triad["analysing"],
+            "Recording": triad["recording"],
+            "Enabled": enabled,
+        })
+        return payload
+
     if dry_run:
         details = []
         for m in targets:
@@ -3476,25 +3493,18 @@ def cameras_function():
     def _apply(m):
         mon_id = m["id"]
         triad = planned[mon_id]
-        # Enabled mengikuti kondisi kamera saat ini: endpoint ini TIDAK pernah
-        # mematikan/menghidupkan monitor, hanya triad fungsi.
-        payload = zm138_monitor_payload({
-            "Function": derive_function_from_triad(
-                triad["capturing"], triad["analysing"], triad["recording"]
-            ),
-            "Capturing": triad["capturing"],
-            "Analysing": triad["analysing"],
-            "Recording": triad["recording"],
-            "Enabled": "1" if m.get("enabled") else "0",
-        })
+        payload = _plan_payload(triad, m)
         started = time.time()
         ok, msg, _body = zm_post_monitor(
             f"monitors/{mon_id}.json", payload, timeout=timeout
         )
+
         if ok:
             return mon_id, {
                 "status": "ok",
-                **triad,
+                "capturing": triad["capturing"],
+                "analysing": triad["analysing"],
+                "recording": triad["recording"],
                 "elapsed": round(time.time() - started, 2),
             }
         reason = "timeout" if "timeout" in str(msg).lower() else str(msg)[:200]
@@ -3507,18 +3517,18 @@ def cameras_function():
             try:
                 mon_id, verdict = fut.result()
             except Exception as exc:  # pragma: no cover
-                mon_id = m["id"]
-                verdict = {
-                    "status": "failed",
-                    "error": f"{type(exc).__name__}: {exc}"[:200],
+                mon_id, verdict = m["id"], {
+                    "status": "failed", "error": f"{type(exc).__name__}: {exc}"[:200],
                 }
             results[mon_id] = verdict
             if verdict["status"] != "ok":
                 log.warning("Set fungsi monitor %s GAGAL: %s", mon_id, verdict.get("error"))
 
-    # Catat triad hasil akhir bila masih aktif (mis. operator mengembalikan
-    # kamera ke Modect). Snapshot di atas sudah menyimpan kondisi SEBELUM
-    # perubahan, jadi kamera yang dimatikan tetap punya catatan pemulihan.
+    # --- catat triad hasil akhir bila masih aktif (mis. operator mengembalikan
+    # kamera ke Modect) -------------------------------------------------------
+    # Snapshot di atas sudah menyimpan kondisi SEBELUM perubahan, jadi kamera
+    # yang dimatikan tetap punya catatan pemulihan. Karena itu di sini cukup
+    # memperbarui kamera yang berakhir AKTIF.
     if not restore:
         upd = False
         for m in targets:
@@ -3532,16 +3542,18 @@ def cameras_function():
             save_saved_triads(saved)
     MONITOR_CACHE["ts"] = 0
 
+    ok_ids = [k for k, r in results.items() if r["status"] == "ok"]
     failed = {k: r for k, r in results.items() if r["status"] != "ok"}
+
     return jsonify({
         "status": "completed",
         "action": "restore" if restore else "apply",
         "total": len(targets),
-        "success_count": len(targets) - len(failed),
+        "success_count": len(ok_ids),
         "fail_count": len(failed),
         "failed": failed,
         "elapsed": round(time.time() - t0, 2),
-        "detail": results,
+        "detail": {k: results[k] for k in results},
     })
 
 

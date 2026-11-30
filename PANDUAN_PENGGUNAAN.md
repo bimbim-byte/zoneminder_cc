@@ -288,6 +288,7 @@ Lalu `docker compose up -d camera-dashboard` sekali saja supaya token terbaca.
 | Kamera tertentu saja (ID 5, 12, 40) | `https://<IP_ANDA>:9443/api/cameras/function?token=TOKEN&ids=5,12,40&capture=None&analysis=None&record=None` |
 | **Lihat dulu** tanpa mengubah apa pun | `https://<IP_ANDA>:9443/api/cameras/function?token=TOKEN&capture=None&dryrun=1` |
 | **Pulihkan** ke setelan sebelum dimatikan | `https://<IP_ANDA>:9443/api/cameras/function?token=TOKEN&restore=1` |
+| Keterangan lengkap semua parameter + troubleshooting | lihat [`docs/HARD_RESET_URL.md`](docs/HARD_RESET_URL.md) |
 | Kembalikan ke Modect penuh (deteksi gerak + rekam) | `https://<IP_ANDA>:9443/api/cameras/function?token=TOKEN&capture=Always&analysis=Always&record=OnMotion` |
 
 Kenapa tidak menggantung walaupun kameranya banyak:
