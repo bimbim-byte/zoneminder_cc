@@ -89,7 +89,7 @@ services:
     # Shared memory untuk buffer frame tiap kamera (~9 MB per monitor @720p).
     # 8 GB memberi ruang lega untuk 100+ kamera dan lonjakan saat motion terdeteksi.
     # Entrypoint memberi peringatan bila /dev/shm < 256 MB.
-    shm_size: "4g"
+    shm_size: "16g"
 
     # ZoneMinder membuka banyak file descriptor (monitor + event + shared memory).
     ulimits:
@@ -123,6 +123,7 @@ services:
       - zm_cache:/var/cache/zoneminder
       - zm_logs:/var/log/zm
       - zm_config:/config
+      - /mnt/zoneminder_rec:/var/cache/zoneminder/events/smb_recording
 
     # s6-overlay menjalankan service dari /run, jadi /run harus mengizinkan exec.
     tmpfs:
