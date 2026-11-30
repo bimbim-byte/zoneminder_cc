@@ -877,7 +877,11 @@
           "Max FPS": 10.00,
           "Analysis FPS": 8.00,
           "Decoder": "Auto",
-          "Zone Preset": "Best, low sensitivity",
+          // Contoh preset perangkat: kamera dalam ruangan memakai profil
+          // Sony Indoor, kamera luar memakai Sony Outdoor. Nama WAJIB sama
+          // persis dengan yang dilayani /api/zones/zone-presets; penulisan
+          // lain (mis. "sony_indoor") tetap dikenali berkat normalizePresetCell.
+          "Zone Preset": "Sony Indoor",
           "Section Length": 300,
           "Minimum Section Length": 60,
           "Event Close Mode": "System",
@@ -923,7 +927,7 @@
           "Max FPS": 10.00,
           "Analysis FPS": 8.00,
           "Decoder": "Auto",
-          "Zone Preset": "Fast, high sensitivity",
+          "Zone Preset": "Hikvision Outdoor",
           "Section Length": 300,
           "Minimum Section Length": 60,
           "Event Close Mode": "System",

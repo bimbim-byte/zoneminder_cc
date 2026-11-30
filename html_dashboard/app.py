@@ -3,6 +3,8 @@ import logging
 import os
 import re
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 from flask import (
@@ -1791,22 +1793,25 @@ def _zm_explain_response(res):
     return False, f"Respons ZoneMinder tidak dikenali: {str(body)[:200]}"
 
 
-def zm_post_monitor(path, data, retry=True):
+def zm_post_monitor(path, data, retry=True, timeout=20):
     """POST monitor/zone ke ZM dan kembalikan (ok: bool, pesan: str, body: dict).
 
     Dipakai SEMUA jalur pembuatan & pengubahan monitor. Keberhasilan dinilai
     dari isi respons, bukan dari status HTTP — lihat _zm_explain_response().
+
+    `timeout` dapat diperkecil pemanggil (mis. jalur URL /api/cameras/function)
+    supaya satu monitor yang menggantung tidak menahan seluruh proses.
     """
     session, token = zm_authenticated_session()
 
     q = {"token": token} if token else {}
     try:
-        res = session.post(f"{ZM_BASE_URL}/{path}", params=q, data=data, timeout=20)
+        res = session.post(f"{ZM_BASE_URL}/{path}", params=q, data=data, timeout=timeout)
         if res.status_code in (401, 403) and retry:
             global ZM_SESSION_AUTHED
             ZM_SESSION.cookies.clear()
             ZM_SESSION_AUTHED = False
-            return zm_post_monitor(path, data, retry=False)
+            return zm_post_monitor(path, data, retry=False, timeout=timeout)
 
         if res.status_code not in (200, 201):
             return False, f"ZoneMinder membalas HTTP {res.status_code}.", {}
@@ -1821,8 +1826,12 @@ def zm_post_monitor(path, data, retry=True):
         return ok, msg, (body if isinstance(body, dict) else {})
 
     except Exception as e:
+        # Timeout di sini WAJIB terbaca sebagai timeout, bukan kegagalan HTTP
+        # generik: jalur URL /api/cameras/function membedakannya supaya
+        # operator tahu kamera mana yang lambat vs. yang ditolak ZoneMinder.
+        kind = "timeout" if isinstance(e, requests.exceptions.Timeout) else ""
         log.error("ZM POST %s gagal: %s", path, e)
-        return False, f"Tidak dapat menghubungi ZoneMinder: {e}", {}
+        return False, f"Tidak dapat menghubungi ZoneMinder: {kind or e}", {}
 
 
 
@@ -2322,6 +2331,10 @@ ZONE_PRESET_ORDER = (
     "Best, high sensitivity",
     "Best, balanced high sensitivity",
     "Ultra, high sensitivity",
+    "Sony Indoor",
+    "Sony Outdoor",
+    "Hikvision Indoor",
+    "Hikvision Outdoor",
 )
 
 ZONE_PRESET_DEFAULT = "Default"
@@ -2431,6 +2444,71 @@ ZONE_PRESETS = {
         "MinFilterPixels": 2, "MaxFilterPixels": 85,
         "MinBlobPixels": 1, "MaxBlobPixels": 0,
         "MinBlobs": 1, "MaxBlobs": 0,
+        "OverloadFrames": 0, "ExtendAlarmFrames": 0,
+    },
+    # --- Preset perangkat ------------------------------------------------
+    # Empat preset di bawah adalah profil per-kamera untuk pendaftaran massal:
+    # satu baris Excel / satu pilihan dropdown menentukan karakter deteksi
+    # sesuai merek dan penempatan kamera (dalam vs luar ruangan).
+    #
+    # SENSITIVITAS — inilah alasan angkanya seperti ini:
+    #   Sony Indoor  = turunan "Ultra, high sensitivity" (paling agresif).
+    #                  Blobs dipakai karena kamera dalam ruangan punya latar
+    #                  statis, sehingga satu objek kecil yang bergerak tetap
+    #                  harus menutup alarm. MinBlobPixels=1 berarti satu
+    #                  blob sekecil apa pun sudah cukup.
+    #   Sony Outdoor = Ultra dengan ambang warna dinaikkan (15 -> 18) untuk
+    #                  meredam perubahan cahaya/awan, dan filter area
+    #                  diturunkan (85 -> 80) agar objek kecil di kejauhan
+    #                  tetap tertangkap.
+    #   Hikvision    = turunan "Fast, ultra sensitivity" (AlarmedPixels).
+    #                  Kamera ini sudah punya metadetect internal, jadi cukup
+    #                  menghitung piksel yang berubah tanpa tahap blob; jauh
+    #                  lebih ringan di CPU untuk 100+ kanal. Indoor 16/3,
+    #                  Outdoor 20/4 (ambang lebih tinggi + area minimum lebih
+    #                  besar untuk menahan hujan/daun).
+    #
+    # Semua nilai area di bawah tetap PERSEN luas zone dan dikonversi ke
+    # piksel oleh build_zone_preset_payload(); 0 dikirim sebagai 0 (bukan
+    # dihilangkan) supaya kolom tersimpan 0 seperti di UI ZoneMinder.
+    "Sony Indoor": {
+        "CheckMethod": "Blobs",
+        "MinPixelThreshold": 15, "MaxPixelThreshold": 0,
+        "MinAlarmPixels": 2, "MaxAlarmPixels": 85,
+        "FilterX": 3, "FilterY": 3,
+        "MinFilterPixels": 2, "MaxFilterPixels": 85,
+        "MinBlobPixels": 1, "MaxBlobPixels": 0,
+        "MinBlobs": 1, "MaxBlobs": 0,
+        "OverloadFrames": 0, "ExtendAlarmFrames": 0,
+    },
+    "Sony Outdoor": {
+        "CheckMethod": "Blobs",
+        "MinPixelThreshold": 18, "MaxPixelThreshold": 0,
+        "MinAlarmPixels": 2, "MaxAlarmPixels": 80,
+        "FilterX": 3, "FilterY": 3,
+        "MinFilterPixels": 2, "MaxFilterPixels": 80,
+        "MinBlobPixels": 1, "MaxBlobPixels": 0,
+        "MinBlobs": 1, "MaxBlobs": 0,
+        "OverloadFrames": 0, "ExtendAlarmFrames": 0,
+    },
+    "Hikvision Indoor": {
+        "CheckMethod": "AlarmedPixels",
+        "MinPixelThreshold": 16, "MaxPixelThreshold": 0,
+        "MinAlarmPixels": 3, "MaxAlarmPixels": 0,
+        "FilterX": 0, "FilterY": 0,
+        "MinFilterPixels": 0, "MaxFilterPixels": 0,
+        "MinBlobPixels": 0, "MaxBlobPixels": 0,
+        "MinBlobs": 0, "MaxBlobs": 0,
+        "OverloadFrames": 0, "ExtendAlarmFrames": 0,
+    },
+    "Hikvision Outdoor": {
+        "CheckMethod": "AlarmedPixels",
+        "MinPixelThreshold": 20, "MaxPixelThreshold": 0,
+        "MinAlarmPixels": 4, "MaxAlarmPixels": 0,
+        "FilterX": 0, "FilterY": 0,
+        "MinFilterPixels": 0, "MaxFilterPixels": 0,
+        "MinBlobPixels": 0, "MaxBlobPixels": 0,
+        "MinBlobs": 0, "MaxBlobs": 0,
         "OverloadFrames": 0, "ExtendAlarmFrames": 0,
     },
 }
@@ -3205,11 +3283,274 @@ def bulk_set_function():
 
 
 # ==============================================================================
+# 7c. KONTROL FUNGSI KAMERA LEWAT URL (GET) — AMAN DARI HANG
+# ==============================================================================
+def _func_token_ok():
+    """True bila request membawa FUNC_TOKEN yang cocok.
+
+    Token dibaca dari environment FUNC_TOKEN atau file FUNC_TOKEN_FILE
+    (default /app/data/func_token.txt). Bila keduanya kosong, endpoint
+    meminta login sesi biasa.
+    """
+    return dash_auth.request_has_api_token()
+
+
+def _resolve_target_ids(requested, monitors):
+    """Pilih monitor yang akan disentuh berdasarkan parameter `ids`."""
+    if not requested:
+        return list(monitors)
+    wanted = set(requested)
+    return [m for m in monitors if m["id"] in wanted]
+
+
+@app.route("/api/cameras/function", methods=["GET", "POST"])
+def cameras_function():
+    """Kontrol triad ZM 1.38 (Capturing/Analysing/Recording) lewat URL.
+
+    Dirancang untuk uji beban 100+ kamera. Tiga hal yang membuatnya tidak
+    menggantung seperti jalur UI:
+
+      1. Tiap kamera dikirim paralel (default 8 worker), jadi satu monitor
+         yang RTSP-nya macet tidak menahan monitor lain.
+      2. Tiap request punya batas waktu sendiri; habis waktu dicatat sebagai
+         "timeout" dan pemrosesan lanjut.
+      3. Hasilnya ringkas: success_count/failed/elapsed. Tidak ada streaming.
+
+    Contoh:
+      /api/cameras/function?token=XXX
+      /api/cameras/function?token=XXX&capture=None&analysis=None&record=None
+      /api/cameras/function?token=XXX&ids=5,12,40&capture=None
+      /api/cameras/function?token=XXX&restore=1
+      /api/cameras/function?token=XXX&dryrun=1
+
+    `capture=None` saja berarti HANYA Capturing yang dimatikan; Analysing dan
+    Recording memakai nilai kamera saat ini (partial update, tidak menimpa
+    setelan yang tidak disebut). Parameter `enabled` tidak termasuk di sini:
+    memaksa Enabled=0 mematikan zmc sekaligus monitoring kamera itu.
+    """
+    if not (_func_token_ok() or session.get("user")):
+        return jsonify({
+            "status": "error",
+            "message": "Butuh login sesi atau parameter token yang benar.",
+        }), 401
+
+    v = request.values
+    truthy = ("1", "true", "yes", "on")
+    dry_run = str(v.get("dryrun", v.get("dry_run", "0"))).strip().lower() in truthy
+    restore = str(v.get("restore", "0")).strip().lower() in truthy
+
+    def _num(name, default, lo, hi, cast=float):
+        raw = v.get(name)
+        if raw in (None, ""):
+            return default
+        try:
+            val = cast(raw)
+        except (TypeError, ValueError):
+            raise ValueError(f"parameter {name} bukan angka: {raw!r}")
+        return max(lo, min(hi, val))
+
+    try:
+        timeout = _num("timeout", 5.0, 1.0, 30.0)
+        pool = _num("pool", 8, 1, 32, int)
+    except ValueError as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 400
+
+    # --- daftar kamera target ------------------------------------------------
+    raw_ids = [x.strip() for x in str(v.get("ids", "")).split(",") if x.strip()]
+    if raw_ids and "all" not in raw_ids:
+        bad_ids = [x for x in raw_ids if not x.isdigit()]
+        if bad_ids:
+            return jsonify({
+                "status": "error",
+                "message": "ids harus angka dipisah koma, contoh ids=5,12,40",
+            }), 400
+    requested = [] if (not raw_ids or "all" in raw_ids) else raw_ids
+
+    monitors = get_all_monitors_cached()
+    if not monitors:
+        return jsonify({
+            "status": "error",
+            "message": "Daftar kamera kosong atau ZoneMinder tidak menjawab.",
+        }), 502
+
+    targets = _resolve_target_ids(requested, monitors)
+    if not targets:
+        return jsonify({
+            "status": "error",
+            "message": "Tidak ada kamera yang cocok dengan parameter ids.",
+        }), 400
+
+    saved = load_saved_triads()
+
+    # Snapshot triad AKTIF sebelum diubah, supaya restore=1 selalu punya
+    # sasaran. Ini yang membuat partial update (mis. capture=None saja) tetap
+    # dapat dipulihkan: catatan lama TIDAK ditimpa bila kamera sudah None.
+    if not dry_run and not restore:
+        snap = False
+        for m in targets:
+            if (m.get("capturing") or "None") == "None":
+                continue
+            saved[m["id"]] = {
+                "capturing": m.get("capturing") or "Always",
+                "analysing": m.get("analysing") or "None",
+                "recording": m.get("recording") or "None",
+            }
+            snap = True
+        if snap:
+            save_saved_triads(saved)
+
+    # --- tentukan triad per kamera ------------------------------------------
+    if restore:
+        planned = {}
+        for m in targets:
+            triad = saved.get(m["id"]) or {
+                "capturing": m.get("capturing") or "Always",
+                "analysing": m.get("analysing") or "None",
+                "recording": m.get("recording") or "None",
+            }
+            planned[m["id"]] = {
+                "capturing": normalize_capturing(triad.get("capturing"), default="Always"),
+                "analysing": normalize_analysing(triad.get("analysing"), default="None"),
+                "recording": normalize_recording(triad.get("recording"), default="None"),
+            }
+    else:
+        raw = {
+            "capturing": v.get("capture", v.get("capturing")),
+            "analysing": v.get("analysis", v.get("analysing")),
+            "recording": v.get("record", v.get("recording")),
+        }
+        explicit = {k: val for k, val in raw.items() if val not in (None, "")}
+        if not explicit:
+            return jsonify({
+                "status": "error",
+                "message": "Sebutkan minimal satu dari capture/analysis/record "
+                           "atau pakai restore=1.",
+            }), 400
+
+        # Nilai yang tidak disebut diambil dari kondisi kamera saat ini.
+        planned = {}
+        for m in targets:
+            planned[m["id"]] = {
+                "capturing": normalize_capturing(
+                    explicit.get("capturing", m.get("capturing")), default="Always"
+                ),
+                "analysing": normalize_analysing(
+                    explicit.get("analysing", m.get("analysing")), default="None"
+                ),
+                "recording": normalize_recording(
+                    explicit.get("recording", m.get("recording")), default="None"
+                ),
+            }
+
+    if dry_run:
+        details = []
+        for m in targets:
+            triad = planned[m["id"]]
+            details.append({
+                "id": m["id"],
+                "name": m.get("name", ""),
+                "now": {
+                    "capturing": m.get("capturing"),
+                    "analysing": m.get("analysing"),
+                    "recording": m.get("recording"),
+                    "enabled": m.get("enabled"),
+                },
+                "to": triad,
+                "changed": (
+                    triad["capturing"] != m.get("capturing")
+                    or triad["analysing"] != m.get("analysing")
+                    or triad["recording"] != m.get("recording")
+                ),
+            })
+        return jsonify({
+            "status": "dry-run",
+            "total": len(details),
+            "would_change": sum(1 for d in details if d["changed"]),
+            "details": details,
+        })
+
+    # --- terapkan paralel ----------------------------------------------------
+    t0 = time.time()
+    results = {}
+
+    def _apply(m):
+        mon_id = m["id"]
+        triad = planned[mon_id]
+        # Enabled mengikuti kondisi kamera saat ini: endpoint ini TIDAK pernah
+        # mematikan/menghidupkan monitor, hanya triad fungsi.
+        payload = zm138_monitor_payload({
+            "Function": derive_function_from_triad(
+                triad["capturing"], triad["analysing"], triad["recording"]
+            ),
+            "Capturing": triad["capturing"],
+            "Analysing": triad["analysing"],
+            "Recording": triad["recording"],
+            "Enabled": "1" if m.get("enabled") else "0",
+        })
+        started = time.time()
+        ok, msg, _body = zm_post_monitor(
+            f"monitors/{mon_id}.json", payload, timeout=timeout
+        )
+        if ok:
+            return mon_id, {
+                "status": "ok",
+                **triad,
+                "elapsed": round(time.time() - started, 2),
+            }
+        reason = "timeout" if "timeout" in str(msg).lower() else str(msg)[:200]
+        return mon_id, {"status": "failed", "error": reason}
+
+    with ThreadPoolExecutor(max_workers=pool) as ex:
+        futures = {ex.submit(_apply, m): m for m in targets}
+        for fut in as_completed(futures):
+            m = futures[fut]
+            try:
+                mon_id, verdict = fut.result()
+            except Exception as exc:  # pragma: no cover
+                mon_id = m["id"]
+                verdict = {
+                    "status": "failed",
+                    "error": f"{type(exc).__name__}: {exc}"[:200],
+                }
+            results[mon_id] = verdict
+            if verdict["status"] != "ok":
+                log.warning("Set fungsi monitor %s GAGAL: %s", mon_id, verdict.get("error"))
+
+    # Catat triad hasil akhir bila masih aktif (mis. operator mengembalikan
+    # kamera ke Modect). Snapshot di atas sudah menyimpan kondisi SEBELUM
+    # perubahan, jadi kamera yang dimatikan tetap punya catatan pemulihan.
+    if not restore:
+        upd = False
+        for m in targets:
+            triad = planned[m["id"]]
+            if triad["capturing"] == "None":
+                continue
+            if results.get(m["id"], {}).get("status") == "ok":
+                saved[m["id"]] = triad
+                upd = True
+        if upd:
+            save_saved_triads(saved)
+    MONITOR_CACHE["ts"] = 0
+
+    failed = {k: r for k, r in results.items() if r["status"] != "ok"}
+    return jsonify({
+        "status": "completed",
+        "action": "restore" if restore else "apply",
+        "total": len(targets),
+        "success_count": len(targets) - len(failed),
+        "fail_count": len(failed),
+        "failed": failed,
+        "elapsed": round(time.time() - t0, 2),
+        "detail": results,
+    })
+
+
+# ==============================================================================
 # 8. ZONE DETEKSI — 5 MODE OPERASIONAL
 # ==============================================================================
 @app.route("/api/zones/zone-presets", methods=["GET"])
 def api_zone_presets():
-    """Daftar 7 preset zone native ZoneMinder 1.38.6 untuk dropdown.
+    """Daftar preset zone untuk dropdown (native ZM + profil perangkat).
 
     Urutan array = urutan <option> di antarmuka ZoneMinder, dan 'default'
     menunjuk pada preset yang harus terpilih saat form dibuka.

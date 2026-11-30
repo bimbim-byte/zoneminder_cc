@@ -54,6 +54,54 @@ LOGIN_LOCKOUT_SECONDS = int(os.environ.get("LOGIN_LOCKOUT_SECONDS", 300))
 # Halaman yang boleh diakses tanpa login.
 PUBLIC_ENDPOINTS = {"login", "logout", "healthz", "static", "favicon"}
 
+# Endpoint operasi yang boleh dipanggil dari URL biasa (tanpa cookie sesi),
+# asalkan membawa FUNC_TOKEN yang benar. Dipakai saat uji beban: browser
+# tidak perlu login lebih dulu dan URL bisa diulang banyak kali.
+API_TOKEN_ENDPOINTS = {"cameras_function"}
+
+FUNC_TOKEN_ENV = "FUNC_TOKEN"
+FUNC_TOKEN_FILE_ENV = "FUNC_TOKEN_FILE"
+DEFAULT_FUNC_TOKEN_FILE = "/app/data/func_token.txt"
+
+
+def read_api_token() -> str:
+    """Token operasi dari environment atau file (dibaca ulang tiap request).
+
+    Dibaca ulang setiap request supaya token bisa diganti tanpa rebuild image:
+    cukup ubah .env (lalu restart container) atau timpa file token di data/.
+    """
+    token = (os.environ.get(FUNC_TOKEN_ENV) or "").strip()
+    if token:
+        return token
+
+    path = (os.environ.get(FUNC_TOKEN_FILE_ENV) or DEFAULT_FUNC_TOKEN_FILE).strip()
+    try:
+        if path and os.path.isfile(path):
+            with open(path, "r", encoding="utf-8") as fh:
+                return fh.read().strip()
+    except OSError as exc:  # pragma: no cover
+        log.warning("Gagal membaca token operasi dari %s: %s", path, exc)
+    return ""
+
+
+def request_has_api_token() -> bool:
+    """True bila request membawa FUNC_TOKEN yang cocok.
+
+    Token kosong di sisi server berarti endpoint ber-token TIDAK dibuka
+    (fail closed): tanpa token terkonfigurasi, tidak ada yang lolos.
+    """
+    expected = read_api_token()
+    if not expected:
+        return False
+    supplied = (
+        request.values.get("token")
+        or request.headers.get("X-Func-Token")
+        or ""
+    ).strip()
+    if not supplied:
+        return False
+    return hmac.compare_digest(supplied, expected)
+
 _users_lock = threading.Lock()
 _attempts: dict[str, list[float]] = {}
 _attempts_lock = threading.Lock()
@@ -368,6 +416,13 @@ def install_auth(app, auth: DashboardAuth, credentials: ZMCredentials):
         if request.method == "OPTIONS":
             return None
         if request.endpoint in PUBLIC_ENDPOINTS or request.endpoint is None:
+            return None
+
+        # Endpoint operasi khusus URL: cukup FUNC_TOKEN, tanpa cookie sesi.
+        # Bila token tidak dikirim/tidak cocok, alur TIDAK dihentikan di sini;
+        # request jatuh ke pemeriksaan sesi biasa di bawah sehingga operator
+        # yang sudah login tetap bisa memakainya dari UI.
+        if request.endpoint in API_TOKEN_ENDPOINTS and request_has_api_token():
             return None
 
         # Streaming MJPEG memakai <img src>, sehingga cookie sesi ikut terkirim

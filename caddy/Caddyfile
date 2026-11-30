@@ -60,6 +60,17 @@
 :{$DASHBOARD_HTTPS_PORT:9443} {
     tls /etc/caddy/certs/cert.pem /etc/caddy/certs/key.pem
 
+    # go2rtc: SAMA seperti di :443. API go2rtc tidak punya autentikasi dan
+    # login ZoneMinder tidak menaunginya. Saat ini Apache menolak (403) hanya
+    # karena ACL-nya melihat IP Caddy, bukan IP klien -- pertahanan yang
+    # bergantung pada satu asumsi. LocationMatch HLS di zm-docker.conf memakai
+    # "Require all granted", jadi HLS-lah yang paling perlu ditutup di lapisan
+    # proxy, bukan diserahkan ke ACL samping.
+    # Blok handle HARUS di atas handle /zm* (urutan evaluasi = urutan tulis).
+    handle /zm/go2rtc* {
+        respond "Not found" 404
+    }
+
     # ZoneMinder tetap dijangkau dari dashboard melalui proxy (API + stream),
     # dengan autentikasi dikelola sepenuhnya oleh backend Flask.
     handle /zm* {

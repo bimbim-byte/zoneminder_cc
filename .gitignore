@@ -21,6 +21,10 @@ checker_config.json
 data/*.enc
 data/dashboard_users.json
 
+# Token operasi endpoint URL (/api/cameras/function). Alternatif dari
+# FUNC_TOKEN di .env: simpan token di file ini. BUKAN untuk di-commit.
+data/func_token.txt
+
 # ==============================================================================
 # 3. Environment Variables & Secret Files
 # ==============================================================================

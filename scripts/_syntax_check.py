@@ -14,11 +14,13 @@ Jalankan dari root repo:  python3 scripts/_syntax_check.py
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import py_compile
 import re
 import shutil
 import subprocess
+import tempfile
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -62,18 +64,21 @@ def check_python() -> None:
         bad("tidak ada berkas .py ditemukan")
         return
 
+    # cfile WAJIB di direktori sementara: menulis ke root repo gagal bila
+    # repo milik root dan skrip dijalankan sebagai user biasa (Errno 13),
+    # yang dulu terbaca sebagai "kode tidak dapat dikompilasi".
+    tmpdir = tempfile.mkdtemp(prefix="zm_pyc_")
+    cfile = os.path.join(tmpdir, "_pyc_tmp.pyc")
     errors = []
     for path in sorted(files):
         try:
-            py_compile.compile(str(path), doraise=True, cfile=str(REPO / "_pyc_tmp.pyc"))
+            py_compile.compile(str(path), doraise=True, cfile=cfile)
         except py_compile.PyCompileError as exc:
             errors.append(f"{path.relative_to(REPO)}: {exc.msg.strip()}")
         except Exception as exc:  # pragma: no cover
             errors.append(f"{path.relative_to(REPO)}: {exc}")
 
-    tmp = REPO / "_pyc_tmp.pyc"
-    if tmp.exists():
-        tmp.unlink()
+    shutil.rmtree(tmpdir, ignore_errors=True)
 
     if errors:
         for err in errors:

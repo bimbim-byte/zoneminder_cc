@@ -265,6 +265,51 @@ Di halaman `zoneminder.html`, tepat di atas tabel kamera ada baris **⚡ Kontrol
 > Mengaktifkan/mematikan kamera **tidak menghapus** rekaman atau event yang sudah ada.
 > Rekaman lama tetap utuh dan bisa diputar dari ZoneMinder Web Console.
 
+### Detail Menu 2 (bagian): Kontrol Kamera Lewat URL Saja (anti-hang)
+
+Kalau jumlah kamera sudah banyak (100+) dan Anda cemas tombol di halaman akan
+menggantung, pakai alamat ini. Tidak perlu membuka halaman apa pun: cukup
+tempel di address bar, hasilnya JSON ringkas.
+
+Alamat ini butuh **token** supaya tidak bisa dipakai orang lain. Isi dulu di
+`.env` (lihat `.env.example` bagian `FUNC_TOKEN`), contoh membuat nilai acak:
+
+```cmd
+python -c "import secrets;print(secrets.token_urlsafe(32))"
+```
+
+Lalu `docker compose up -d camera-dashboard` sekali saja supaya token terbaca.
+
+| Tujuan | URL |
+| :--- | :--- |
+| **Matikan Capturing + Analysing + Recording** (kamera tetap terdaftar) | `https://<IP_ANDA>:9443/api/cameras/function?token=TOKEN&capture=None&analysis=None&record=None` |
+| Hanya matikan **Capturing** (Analysing/Recording dibiarkan seperti sekarang) | `https://<IP_ANDA>:9443/api/cameras/function?token=TOKEN&capture=None` |
+| Hanya matikan **Analysing** (CPU turun, rekaman jalan terus) | `https://<IP_ANDA>:9443/api/cameras/function?token=TOKEN&analysis=None` |
+| Kamera tertentu saja (ID 5, 12, 40) | `https://<IP_ANDA>:9443/api/cameras/function?token=TOKEN&ids=5,12,40&capture=None&analysis=None&record=None` |
+| **Lihat dulu** tanpa mengubah apa pun | `https://<IP_ANDA>:9443/api/cameras/function?token=TOKEN&capture=None&dryrun=1` |
+| **Pulihkan** ke setelan sebelum dimatikan | `https://<IP_ANDA>:9443/api/cameras/function?token=TOKEN&restore=1` |
+| Kembalikan ke Modect penuh (deteksi gerak + rekam) | `https://<IP_ANDA>:9443/api/cameras/function?token=TOKEN&capture=Always&analysis=Always&record=OnMotion` |
+
+Kenapa tidak menggantung walaupun kameranya banyak:
+
+- Semua kamera dikirim **paralel** (default 8 sekaligus, ubah dengan `&pool=4`).
+- Tiap kamera punya **batas waktu sendiri** (default 5 detik, ubah dengan
+  `&timeout=8`). Kamera yang RTSP-nya macet dicatat `"error":"timeout"` dan
+  pemrosesan lanjut ke kamera berikutnya.
+- Jawabannya ringkas: `success_count`, `fail_count`, `failed`, `elapsed`.
+  Contoh: 60 kamera dengan 6 kamera macet selesai **3,7 detik** (54 sukses,
+  6 timeout) — sudah diuji, bukan perkiraan.
+
+Parameter yang tidak disebut **tidak diubah**. Jadi `&capture=None` saja hanya
+mematikan Capturing; setelan Analysing dan Recording tiap kamera tetap seperti
+sebelumnya. Status **Enabled juga tidak disentuh**, sehingga kamera tetap
+terdaftar di ZoneMinder dan mudah dihidupkan kembali.
+
+> Catatan: `capture=None` menghentikan `zmc` (proses pembaca RTSP) tapi tidak
+> menghapus monitor. Untuk benar-benar mengosongkan CPU saat uji beban,
+> mematikan **Analysing** saja biasanya cukup — rekaman tetap berjalan dan
+> tidak ada risiko lupa menghidupkan kembali.
+
 ### Detail Menu 2 (bagian): CCTV Health Checker
 
 - **Status awal checker: NONAKTIF.** Setelah sistem dinyalakan, tidak ada
@@ -316,7 +361,30 @@ docker logs -f caddy_proxy
 
 ## 🔑 Informasi Akun & Port Default
 - **ZoneMinder Login**: Username `admin`, Password `P@ssw0rd` *(atur di file `.env`)*
-- **Port HTTPS Web Portal**: `443`
-- **Port Alternatif Direct ZoneMinder**: `8082` (contoh: `http://192.168.1.50:8082/zm/`)
-- **Port Alternatif Direct Dashboard**: `8080` (contoh: `http://192.168.1.50:8080/`)
+- **Port HTTPS Web Portal (ZoneMinder)**: `443` → `https://<IP_ANDA>/zm/`
+- **Port Dashboard Manajemen**: `9443` → `https://<IP_ANDA>:9443/`
+- **Port 8080 dan 8082 sudah TIDAK dipakai lagi.** Dulu keduanya membuka
+  ZoneMinder dan dashboard langsung ke jaringan tanpa HTTPS dan tanpa login,
+  sehingga bisa dipakai orang lain untuk melewati halaman login. Sekarang
+  semua akses hanya lewat Caddy di dua port di atas.
+- Untuk keperluan *debugging* di dalam server (bukan dari komputer lain):
+  ```cmd
+  docker exec camera-dashboard curl -s localhost:8080/healthz
+  docker exec zoneminder curl -s localhost/zm/api/version.json
+  ```
+
+---
+
+## 🧪 Memeriksa Kesehatan Kode Sebelum/Sesudah Perubahan
+
+Dua skrip ini tidak mengubah apa pun, hanya melaporkan:
+
+```cmd
+python scripts/_syntax_check.py        # sintaks Python/HTML/JS + konsistensi .env
+python scripts/_verify_func_url.py     # uji endpoint /api/cameras/function (tanpa Docker)
+```
+
+`_verify_func_url.py` memalsukan ZoneMinder, jadi aman dijalankan kapan saja —
+tidak menyentuh kamera sungguhan. Butuh `pip install flask requests cryptography`
+di komputer yang menjalankannya.
 

@@ -23,6 +23,17 @@
 #   masih mungkin dibutuhkan.
 # ============================================================================
 
+# --------------------------------------------------------
+# Log container: BATASI ukuran. Tanpa ini json-file tumbuh tanpa batas di
+# /var/lib/docker (ZM 100+ kamera bisa menghasilkan GB/hari dan akhirnya
+# memenuhi root filesystem -> seluruh stack mati).
+# --------------------------------------------------------
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
 
   # --------------------------------------------------------
@@ -31,6 +42,7 @@ services:
   db:
     image: mariadb:11.8
     container_name: zm_db
+    logging: *default-logging
     restart: always
     # Tiga flag ini sama dengan docker-compose resmi ZoneMinder. Nilai tuning
     # lainnya ada di zm-conf/db-tuning.cnf (dimount read-only di bawah) supaya
@@ -78,6 +90,7 @@ services:
       dockerfile: Dockerfile
     image: zoneminder_tuned:1.38.6
     container_name: zoneminder
+    logging: *default-logging
     restart: always
     # Harus sehat dulu: entrypoint menunggu DB sampai ZM_DB_WAIT_TIMEOUT (180s),
     # tapi depends_on healthy membuat urutannya eksplisit.
@@ -142,6 +155,7 @@ services:
   caddy-proxy:
     image: caddy:2-alpine
     container_name: caddy_proxy
+    logging: *default-logging
     restart: always
     # PENTING: angka KANAN harus sama dengan angka KIRI. Caddy membaca port
     # internalnya dari variabel environment di bawah (lihat caddy/Caddyfile
@@ -173,6 +187,7 @@ services:
       context: ./html_dashboard
       dockerfile: Dockerfile
     container_name: camera-dashboard
+    logging: *default-logging
     restart: always
 
     # PENTING: port dashboard TIDAK dipublikasikan ke host.
@@ -193,6 +208,11 @@ services:
       - DASH_SECRET_KEY=${DASH_SECRET_KEY:?DASH_SECRET_KEY belum diisi di file .env}
       - ZM_CREDENTIALS_FILE=/app/data/zm_credentials.enc
       - DASH_USERS_FILE=/app/data/dashboard_users.json
+      # Token untuk endpoint operasi lewat URL: /api/cameras/function?token=...
+      # Kosong = endpoint itu hanya bisa dipakai setelah login sesi biasa.
+      # Nilainya TIDAK ditulis di file ini; isi di .env (dokumentasi di
+      # .env.example). Bisa juga ditaruh di data/func_token.txt.
+      - FUNC_TOKEN=${FUNC_TOKEN:-}
       - WSGI_THREADS=${WSGI_THREADS:-64}
       # Keamanan sesi login. Semua ini DIBACA oleh html_dashboard/auth.py dan
       # app.py; sebelumnya tidak diteruskan compose sehingga nilai .env
@@ -227,6 +247,7 @@ services:
       context: ./cctv_checker
       dockerfile: Dockerfile
     container_name: cctv_checker_service
+    logging: *default-logging
     restart: always
 
     environment:
