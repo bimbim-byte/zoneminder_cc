@@ -1,0 +1,1529 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aturan Purge - ZoneMinder</title>
+  <link rel="stylesheet" href="app_ui.css">
+  <style>
+    /* Halaman ini ditulis untuk operator, bukan untuk pembaca kode.
+       Istilah ZoneMinder tetap muncul, tetapi selalu disertai penjelasan. */
+    .form-label { font-weight: 600; }
+
+    .hint-box {
+      background: var(--info-soft);
+      border: 1px solid #bae6fd;
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: var(--info-text);
+      line-height: 1.55;
+    }
+    .warn-box {
+      background: var(--warning-soft);
+      border: 1px solid #fde68a;
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: var(--warning-text);
+      line-height: 1.55;
+    }
+    .ok-box {
+      background: var(--success-soft);
+      border: 1px solid #bbf7d0;
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: var(--success-text);
+      line-height: 1.55;
+    }
+    .danger-box {
+      background: var(--danger-soft);
+      border: 1px solid #fecaca;
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: var(--danger-text);
+      line-height: 1.55;
+    }
+
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+      padding: 4px 0;
+      font-size: 13px;
+    }
+    .kv-row + .kv-row { border-top: 1px dashed var(--border); }
+    .kv-row .k { color: var(--text-secondary); }
+    .kv-row .v { font-weight: 600; text-align: right; }
+
+    .safety-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 0;
+      font-size: 13px;
+    }
+    .safety-row + .safety-row { border-top: 1px solid var(--border); }
+
+    .field-help {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 5px;
+      line-height: 1.5;
+      max-width: 640px;
+    }
+
+    /* ---------- sakelar pemicu ---------- */
+    .trigger-box {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      padding: 14px 16px;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .trigger-box.on {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+    .trigger-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .trigger-title { font-weight: 600; font-size: 13.5px; }
+    .trigger-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 3px;
+      line-height: 1.5;
+      max-width: 560px;
+    }
+    .trigger-body { margin-top: 12px; }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 46px;
+      height: 26px;
+      flex: 0 0 auto;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .switch .slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background: #cbd5e1;
+      border-radius: 26px;
+      transition: background 0.15s ease;
+    }
+    .switch .slider:before {
+      content: "";
+      position: absolute;
+      height: 20px;
+      width: 20px;
+      left: 3px;
+      top: 3px;
+      background: #fff;
+      border-radius: 50%;
+      transition: transform 0.15s ease;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+    }
+    .switch input:checked + .slider { background: var(--primary); }
+    .switch input:checked + .slider:before { transform: translateX(20px); }
+    .switch input:focus-visible + .slider {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    .conversion-line {
+      margin-top: 8px;
+      font-size: 12.5px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface-alt);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+
+    .conversion-line strong { color: var(--text-primary); }
+
+    /* ---------- pilihan aturan ---------- */
+    .rule-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: var(--radius-full);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .rule-chip.active {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+      color: var(--primary-text);
+      font-weight: 600;
+    }
+    .rule-chip.new-rule {
+      border-style: dashed;
+      color: var(--primary-text);
+    }
+
+    .scope-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface-alt);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+
+    .preview-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 900px) { .preview-grid { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 560px) { .preview-grid { grid-template-columns: 1fr; } }
+
+    .preview-cell {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      background: var(--bg-surface);
+    }
+    .preview-cell .p-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+    .preview-cell .p-value {
+      font-size: 17px;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+    .preview-cell .p-desc {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .storage-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    .storage-table th {
+      text-align: left;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+    }
+    .storage-table td {
+      padding: 7px 8px;
+      border-bottom: 1px dashed var(--border);
+    }
+    .storage-table tr:last-child td { border-bottom: none; }
+    .storage-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+    .bar {
+      position: relative;
+      height: 8px;
+      border-radius: var(--radius-full);
+      background: #e2e8f0;
+      overflow: hidden;
+      min-width: 90px;
+    }
+    .bar > span {
+      position: absolute;
+      inset: 0 auto 0 0;
+      background: var(--primary);
+      border-radius: var(--radius-full);
+    }
+    .bar.warn > span { background: var(--warning); }
+    .bar.danger > span { background: var(--danger); }
+
+    .advanced-hidden { display: none !important; }
+
+    .code-block {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      background: var(--bg-surface-alt);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--text-secondary);
+      max-height: 240px;
+      overflow: auto;
+    }
+
+    .log-line {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      padding: 5px 0;
+      border-bottom: 1px dashed var(--border);
+      color: var(--text-secondary);
+      word-break: break-word;
+    }
+    .log-line .t { color: var(--text-muted); }
+    .log-line.level-3 .m, .log-line.level-2 .m { color: var(--danger-text); }
+    .log-line.level-4 .m { color: var(--warning-text); }
+
+    .sticky-actions {
+      position: sticky;
+      bottom: 0;
+      z-index: 5;
+    }
+  </style>
+</head>
+<body>
+  <header id="dashHeader"></header>
+
+  <div class="container">
+    <!-- ================= JUDUL ================= -->
+    <div class="flex items-center justify-between flex-wrap gap-3" style="margin-bottom: 18px;">
+      <div>
+        <h1 style="font-size: 20px;">Aturan Pembersihan Rekaman (Purge)</h1>
+        <p class="text-sm text-secondary" style="margin-top: 3px;">
+          Buat aturan hapus rekaman dalam bahasa sehari-hari: beri nama, pilih
+          storage, tentukan pemicunya, lihat dulu apa yang akan terhapus.
+        </p>
+      </div>
+      <div class="flex items-center gap-2">
+        <a href="/auto-purge" class="btn btn-outline btn-sm">&#128190; Storage</a>
+        <button class="btn btn-outline btn-sm" id="btnReload">&#8635; Muat Ulang</button>
+      </div>
+    </div>
+
+    <!-- ================= RINGKASAN ================= -->
+    <div class="grid grid-3" style="margin-bottom: 18px;">
+      <div class="stat-box">
+        <div class="stat-icon stat-icon--primary">&#128203;</div>
+        <div class="stat-content">
+          <div class="stat-label">Aturan Yang Diatur</div>
+          <div class="stat-value" id="valRuleName" style="font-size: 16px;">-</div>
+          <div class="stat-desc" id="valRuleDesc">Memuat…</div>
+        </div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-icon stat-icon--success">&#127968;</div>
+        <div class="stat-content">
+          <div class="stat-label">Target Storage</div>
+          <div class="stat-value" id="valScope" style="font-size: 15px;">-</div>
+          <div class="stat-desc" id="valScopeDesc">-</div>
+        </div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-icon stat-icon--warning">&#128200;</div>
+        <div class="stat-content">
+          <div class="stat-label">Pemicu Aktif</div>
+          <div class="stat-value" id="valTriggers" style="font-size: 15px;">-</div>
+          <div class="stat-desc" id="valTriggersDesc">-</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= PILIH ATURAN ================= -->
+    <div class="card" style="margin-bottom: 18px;">
+      <div class="card-header">
+        <div>
+          <div class="card-title">&#128269; Aturan Yang Ingin Diatur</div>
+          <div class="card-subtitle">
+            Pilih aturan yang sudah ada untuk diubah, atau buat aturan baru.
+            ZoneMinder bawaan biasanya hanya punya
+            <span class="mono">PurgeWhenFull</span>.
+          </div>
+        </div>
+        <span class="badge badge-neutral" id="badgeFilterCount">-</span>
+      </div>
+      <div class="card-body">
+        <div id="ruleChips" class="flex gap-2 flex-wrap">
+          <span class="text-sm text-muted">Memuat daftar aturan…</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= 1. IDENTITAS & TARGET STORAGE ================= -->
+    <div class="card" style="margin-bottom: 18px;">
+      <div class="card-header">
+        <div>
+          <div class="card-title">1&#65039;&#8419; Identitas &amp; Target Storage</div>
+          <div class="card-subtitle">
+            Nama yang mudah dikenali dan lokasi penyimpanan yang diatur.
+          </div>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label class="form-label" for="inputName">Nama Aturan Purge</label>
+            <input type="text" class="form-control" id="inputName" maxlength="64"
+                   placeholder="Purge NewStorage 15%" autocomplete="off">
+            <div class="field-help">
+              Nama ini muncul di log ZoneMinder, jadi buat yang mudah dicari.
+              Contoh: <span class="mono">Purge NewStorage 15%</span> atau
+              <span class="mono">Retensi 14 Hari</span>.
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="selectStorage">Target Storage</label>
+            <select class="form-control" id="selectStorage">
+              <option value="all">Seluruh Storage (All Storage)</option>
+            </select>
+            <div class="field-help">
+              Pilih satu storage tertentu atau pilih
+              <strong>Seluruh Storage</strong> untuk mencakup semua lokasi
+              penyimpanan.
+            </div>
+          </div>
+        </div>
+
+        <div id="scopeNote" style="margin-top: 10px;"></div>
+
+        <div class="panel-soft" style="margin-top: 14px;">
+          <div class="kv-row">
+            <span class="k">Storage yang benar-benar diukur ZoneMinder</span>
+            <span class="v" id="scopeMeasured">-</span>
+          </div>
+          <div class="kv-row">
+            <span class="k">Pemakaian storage tersebut saat ini</span>
+            <span class="v" id="scopeUsage">-</span>
+          </div>
+          <div class="kv-row">
+            <span class="k">Cakupan yang tersimpan di aturan</span>
+            <span class="v" id="scopeCurrent">-</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= 2. PEMICU PURGE ================= -->
+    <div class="card" style="margin-bottom: 18px;">
+      <div class="card-header">
+        <div>
+          <div class="card-title">2&#65039;&#8419; Pemicu Purge</div>
+          <div class="card-subtitle">
+            Pilih minimal satu. Boleh dua-duanya aktif bersamaan.
+          </div>
+        </div>
+        <span class="badge badge-neutral" id="badgeTrigger">-</span>
+      </div>
+      <div class="card-body">
+        <div class="grid" style="gap: 14px;">
+          <!-- Pemicu 1: sisa ruang kosong -->
+          <div class="trigger-box" id="boxFree">
+            <div class="trigger-head">
+              <div>
+                <div class="trigger-title">&#128190; Sisa Ruang Kosong (Free Storage %)</div>
+                <div class="trigger-sub">
+                  Hapus rekaman lama saat sisa ruang kosong storage tinggal
+                  X% dari kapasitas.
+                </div>
+              </div>
+              <label class="switch" title="Aktifkan pemicu sisa ruang kosong">
+                <input type="checkbox" id="chkFree" checked>
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="trigger-body" id="bodyFree">
+              <div class="grid grid-2">
+                <div class="form-group">
+                  <label class="form-label" for="inputFreePct">Sisa ruang kosong (%)</label>
+                  <input type="number" class="form-control" id="inputFreePct"
+                         min="1" max="95" step="1" value="15" inputmode="numeric">
+                  <div class="field-help">
+                    Hapus rekaman lama saat sisa ruang kosong storage tinggal
+                    X% (setara 100 &minus; X% disk terpakai). Rentang 1&ndash;95,
+                    default <strong>15</strong>, artinya penghapusan dimulai saat
+                    kapasitas terpakai mencapai 85%.
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Terjemahan ke ZoneMinder</label>
+                  <div class="conversion-line" id="conversionLine">
+                    Sisa 15% kosong &rarr; <strong>Disk Percent &ge; 85</strong> terpakai.
+                  </div>
+                  <div class="field-help">
+                    ZoneMinder menghitung kapasitas dalam persen
+                    <em>terpakai</em>, sehingga angka operator dibalik secara
+                    otomatis oleh dashboard.
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pemicu 2: masa penyimpanan -->
+          <div class="trigger-box" id="boxRetention">
+            <div class="trigger-head">
+              <div>
+                <div class="trigger-title">&#128197; Masa Penyimpanan (Hari)</div>
+                <div class="trigger-sub">
+                  Hapus otomatis rekaman yang usianya sudah lebih lama dari X
+                  hari (berdasarkan tanggal/waktu event), tanpa menunggu disk
+                  penuh.
+                </div>
+              </div>
+              <label class="switch" title="Aktifkan pemicu masa penyimpanan">
+                <input type="checkbox" id="chkRetention">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="trigger-body" id="bodyRetention">
+              <div class="grid grid-2">
+                <div class="form-group">
+                  <label class="form-label" for="inputDays">Simpan rekaman selama (hari)</label>
+                  <input type="number" class="form-control" id="inputDays"
+                         min="1" max="3650" step="1" value="14" inputmode="numeric">
+                  <div class="field-help">
+                    Contoh: <strong>14</strong> = simpan dua minggu terakhir,
+                    <strong>30</strong> = satu bulan. Rentang 1&ndash;3650 hari.
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="selectStrategy">Cara menjalankan retensi</label>
+                  <select class="form-control" id="selectStrategy">
+                    <option value="dashboard">Dijalankan dashboard (disarankan)</option>
+                    <option value="zoneminder">Murni term ZoneMinder</option>
+                  </select>
+                  <div class="field-help" id="strategyHelp">
+                    ZoneMinder tidak punya istilah &ldquo;umur rekaman&rdquo;,
+                    jadi tanggal batasnya harus diperbarui dari luar. Dengan
+                    pilihan ini, dashboard menulis ulang tanggal batas setiap
+                    kali aturan disimpan atau dijalankan.
+                  </div>
+                </div>
+              </div>
+              <div class="conversion-line" id="cutoffLine">
+                Batas waktu rekaman akan dihitung saat aturan disimpan.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="triggerError" style="margin-top: 12px; display: none;"></div>
+      </div>
+    </div>
+
+    <!-- ================= 3. PROTEKSI & EKSEKUSI ================= -->
+    <div class="card" style="margin-bottom: 18px;">
+      <div class="card-header">
+        <div>
+          <div class="card-title">3&#65039;&#8419; Proteksi &amp; Kecepatan Eksekusi</div>
+          <div class="card-subtitle">
+            Pengaman yang selalu aktif, plus pengaturan agar server tetap
+            ringan saat puluhan kamera berjalan.
+          </div>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="font-semibold text-sm" style="margin-bottom: 2px;">
+          &#128737;&#65039; Rekaman yang selalu aman (tidak bisa dimatikan)
+        </div>
+        <div class="safety-row">
+          <div>
+            <div class="font-semibold text-sm">Rekaman yang masih berjalan</div>
+            <div class="text-xs text-muted">
+              Hanya rekaman yang sudah selesai (End Date/Time is not NULL) yang
+              boleh disentuh.
+            </div>
+          </div>
+          <span class="badge badge-success">Dilindungi</span>
+        </div>
+        <div class="safety-row">
+          <div>
+            <div class="font-semibold text-sm">Rekaman yang sudah di-archive</div>
+            <div class="text-xs text-muted">
+              Unarchived Only &mdash; rekaman ber-archive tidak pernah dihapus
+              oleh aturan ini.
+            </div>
+          </div>
+          <span class="badge badge-success">Dilindungi</span>
+        </div>
+        <div class="safety-row">
+          <div>
+            <div class="font-semibold text-sm">Rekaman yang dikunci</div>
+            <div class="text-xs text-muted">
+              Rekaman bertanda Locked dilewati, termasuk oleh tombol
+              Jalankan Sekali.
+            </div>
+          </div>
+          <span class="badge badge-success">Dilindungi</span>
+        </div>
+
+        <div class="grid grid-3" style="margin-top: 16px;">
+          <div class="form-group">
+            <label class="form-label" for="inputInterval">Jadwal Cek (detik)</label>
+            <input type="number" class="form-control" id="inputInterval"
+                   min="10" max="86400" step="1" value="60" inputmode="numeric">
+            <div class="field-help">
+              Seberapa sering aturan dievaluasi. Default 60 detik.
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inputLimit">Batas Maksimal Hapus per Siklus</label>
+            <input type="number" class="form-control" id="inputLimit"
+                   min="1" max="100000" step="1" value="100" inputmode="numeric">
+            <div class="field-help">
+              Default 100 rekaman (yang tertua lebih dulu). Membatasi beban
+              baca/tulis disk dan database saat puluhan kamera OnMotion
+              menulis rekaman bersamaan.
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Jalankan di Latar Belakang</label>
+            <label class="checkbox-label" for="chkBackground">
+              <input type="checkbox" id="chkBackground" checked>
+              <span>Run filter in background</span>
+            </label>
+            <div class="field-help">
+              Bila aktif, ZoneMinder menjalankan sendiri aturan ini berkala.
+              Bila dimatikan, aturan hanya berjalan saat dijalankan manual.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= 4. PRATINJAU & SIMPAN ================= -->
+    <div class="card" style="margin-bottom: 18px;">
+      <div class="card-header">
+        <div>
+          <div class="card-title">4&#65039;&#8419; Pratinjau Target &amp; Penyimpanan</div>
+          <div class="card-subtitle">
+            Hitung dampaknya dulu. Belum ada satu pun rekaman yang dihapus pada
+            langkah ini.
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button class="btn btn-outline btn-sm" id="btnUpdateDisk">&#128260; Perbarui Disk Space</button>
+          <button class="btn btn-primary btn-sm" id="btnPreview">&#128269; Cek Target</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div id="previewBody">
+          <div class="text-sm text-muted">
+            Tekan <strong>Cek Target</strong> untuk melihat jumlah rekaman yang
+            cocok, total ukurannya, cakupan storage, dan rentang tanggalnya.
+          </div>
+        </div>
+
+        <div style="margin-top: 18px;">
+          <div class="flex items-center justify-between flex-wrap gap-2" style="margin-bottom: 8px;">
+            <div class="font-semibold text-sm">Pemakaian storage saat ini</div>
+            <span class="text-xs text-muted" id="storageStamp">-</span>
+          </div>
+          <table class="storage-table">
+            <thead>
+              <tr>
+                <th>Storage</th>
+                <th>Id</th>
+                <th class="num">Terpakai</th>
+                <th class="num">Sisa</th>
+                <th style="width: 150px;">Kapasitas</th>
+                <th class="num">Ukuran</th>
+              </tr>
+            </thead>
+            <tbody id="storageRows">
+              <tr><td colspan="6" class="text-sm text-muted">Memuat data storage…</td></tr>
+            </tbody>
+          </table>
+          <div class="field-help" id="diskNote">
+            Angka pemakaian diambil dari ZoneMinder (bukan diukur dari container
+            dashboard), karena hanya ZoneMinder yang melihat folder rekaman.
+          </div>
+        </div>
+
+        <div class="card-footer sticky-actions" style="margin-top: 18px; border-radius: var(--radius-sm); border: 1px solid var(--border);">
+          <div class="flex items-center justify-between flex-wrap gap-3">
+            <div class="text-xs text-muted" style="max-width: 520px;" id="saveHint">
+              Menyimpan aturan tidak menghapus apa pun. Penghapusan hanya
+              terjadi lewat tombol Jalankan Sekali atau oleh ZoneMinder sendiri
+              di latar belakang.
+            </div>
+            <div class="flex items-center gap-2">
+              <button class="btn btn-outline" id="btnDelete" style="display: none;">&#128465;&#65039; Hapus Aturan</button>
+              <button class="btn btn-secondary" id="btnSave">&#128190; Simpan Aturan Purge</button>
+              <button class="btn btn-danger" id="btnRunNow">&#9888;&#65039; Jalankan Sekali Sekarang</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= MODE LANJUTAN ================= -->
+    <div class="card" style="margin-bottom: 18px;">
+      <div class="card-header">
+        <div>
+          <div class="card-title">&#128296; Mode Lanjutan</div>
+          <div class="card-subtitle">
+            Kriteria mentah yang dibaca ZoneMinder. Buka hanya bila perlu.
+          </div>
+        </div>
+        <button class="btn btn-outline btn-sm" id="btnToggleAdvanced">Tampilkan Kriteria</button>
+      </div>
+      <div class="card-body advanced-hidden" id="advancedBody">
+        <div class="form-group">
+          <label class="form-label">Ringkasan aturan (hasil terjemahan)</label>
+          <div id="explainList" class="text-sm text-secondary">-</div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Query_json yang akan disimpan</label>
+          <div class="code-block" id="queryJson">-</div>
+          <div class="field-help">
+            Term <span class="mono">DiskPercent</span> adalah pemicu kapasitas,
+            <span class="mono">StartDateTime</span> adalah batas umur rekaman
+            (tanggal statis), dan <span class="mono">StorageId</span> adalah
+            target storage &mdash; hilangnya term itu berarti
+            &ldquo;seluruh storage&rdquo;.
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Term yang tidak dapat dipratinjau</label>
+          <div class="text-xs text-muted" id="termWarnings">Tidak ada catatan.</div>
+        </div>
+
+        <div class="form-group" id="groupSavedFilter">
+          <label class="form-label">Kriteria aturan yang TERSIMPAN saat ini</label>
+          <div class="code-block" id="savedQueryJson">-</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= LOG EKSEKUSI ================= -->
+    <div class="card" style="margin-bottom: 18px;">
+      <div class="card-header">
+        <div>
+          <div class="card-title">&#128203; Eksekusi Terakhir</div>
+          <div class="card-subtitle">
+            Baris log <span class="mono">zmfilter</span> yang menyebut aturan
+            ini (dibaca dari tabel <span class="mono">Logs</span>).
+          </div>
+        </div>
+        <button class="btn btn-outline btn-sm" id="btnReloadLogs">&#8635; Muat Log</button>
+      </div>
+      <div class="card-body" id="logBody">
+        <div class="text-sm text-muted">Memuat log…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL KONFIRMASI JALAN SEKALI ================= -->
+  <div class="modal-backdrop" id="confirmModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div class="font-semibold">Konfirmasi Hapus Rekaman</div>
+        <button class="btn btn-sm btn-outline" id="btnCancelModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="danger-box" style="margin-bottom: 14px;">
+          Penghapusan bersifat <strong>permanen</strong>: file rekaman, frame,
+          dan baris database ikut dihapus. Tidak ada tombol pembatalan.
+        </div>
+        <div class="panel-soft">
+          <div class="kv-row">
+            <span class="k">Aturan</span><span class="v" id="modalRule">-</span>
+          </div>
+          <div class="kv-row">
+            <span class="k">Target storage</span><span class="v" id="modalScope">-</span>
+          </div>
+          <div class="kv-row">
+            <span class="k">Pemicu</span><span class="v" id="modalTrigger">-</span>
+          </div>
+          <div class="kv-row">
+            <span class="k">Rekaman cocok</span><span class="v" id="modalMatched">-</span>
+          </div>
+          <div class="kv-row">
+            <span class="k">Akan dihapus pada siklus ini</span><span class="v" id="modalWillDelete">-</span>
+          </div>
+          <div class="kv-row">
+            <span class="k">Perkiraan ukuran dibebaskan</span><span class="v" id="modalBytes">-</span>
+          </div>
+          <div class="kv-row">
+            <span class="k">Rentang waktu rekaman</span><span class="v" id="modalRange">-</span>
+          </div>
+        </div>
+        <div class="text-xs text-muted" style="margin-top: 12px;" id="modalExtra"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" id="btnCancelModal2">Batal</button>
+        <button class="btn btn-danger" id="btnConfirmRun">Ya, Hapus Sekarang</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL HAPUS ATURAN ================= -->
+  <div class="modal-backdrop" id="deleteModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div class="font-semibold">Hapus Aturan Purge</div>
+        <button class="btn btn-sm btn-outline" id="btnCancelDelete">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="warn-box">
+          Ini hanya menghapus <strong>definisi aturan</strong> dari ZoneMinder.
+          Rekaman yang sudah ada tidak disentuh. ZoneMinder akan berhenti
+          menjalankan aturan ini.
+        </div>
+        <div class="panel-soft" style="margin-top: 12px;">
+          <div class="kv-row">
+            <span class="k">Aturan</span><span class="v" id="deleteName">-</span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" id="btnCancelDelete2">Batal</button>
+        <button class="btn btn-danger" id="btnConfirmDelete">Ya, Hapus Aturan</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="page-footer">
+    ZoneMinder Central CCTV Management &mdash; Aturan Pembersihan Rekaman
+  </footer>
+
+  <script src="app_shell.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      var $ = function (id) { return document.getElementById(id); };
+      var STATE = null;        // payload /api/filters/status
+      var SELECTED = null;     // id aturan yang diatur, atau 'new'
+      var PREVIEW = null;      // hasil terakhir pratinjau
+      var SAVED_ID = null;     // id filter yang benar-benar ada di database
+
+      /* ---------------------------------------------------------- utilitas */
+      // app_shell.js memakai nama 'error' untuk toast merah; pastikan
+      // pemanggil di halaman ini memakai nama yang sama.
+      function toast(msg, type) {
+        var kind = (type === 'danger') ? 'error' : (type || 'info');
+        if (window.showToast) { window.showToast(msg, kind); return; }
+        alert(msg);
+      }
+
+      function pct(n) {
+        if (n === null || n === undefined || n === '') return '—';
+        return (Math.round(Number(n) * 100) / 100).toFixed(2) + '%';
+      }
+
+      function esc(text) {
+        return String(text === null || text === undefined ? '' : text)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function num(el, fallback) {
+        var value = parseInt(el.value, 10);
+        return isNaN(value) ? fallback : value;
+      }
+
+      function post(url, body) {
+        return fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify(body || {})
+        }).then(function (res) {
+          return res.json().catch(function () { return {}; }).then(function (data) {
+            if (!res.ok || data.ok === false) {
+              throw new Error(data.error || ('Permintaan gagal (HTTP ' + res.status + ')'));
+            }
+            return data;
+          });
+        });
+      }
+
+      function get(url) {
+        return fetch(url, { credentials: 'same-origin' })
+          .then(function (res) { return res.json(); });
+      }
+
+      function fmtTime(text) {
+        if (!text) return '—';
+        return String(text).replace('T', ' ').replace(/\.\d+$/, '');
+      }
+
+      /* ------------------------------------------------------ isian form */
+      function formPayload() {
+        return {
+          filter_id: SAVED_ID,
+          name: $('inputName').value.trim(),
+          storage_scope: $('selectStorage').value === 'all'
+            ? 'all' : Number($('selectStorage').value),
+          free_pct_enabled: $('chkFree').checked,
+          free_pct: num($('inputFreePct'), 15),
+          retention_enabled: $('chkRetention').checked,
+          retention_days: num($('inputDays'), 14),
+          retention_strategy: $('selectStrategy').value,
+          background: $('chkBackground').checked,
+          execute_interval: num($('inputInterval'), 60),
+          limit: num($('inputLimit'), 100)
+        };
+      }
+
+      function validateLocal() {
+        var body = formPayload();
+        if (!body.name) {
+          return 'Nama aturan purge wajib diisi, misalnya "Purge NewStorage 15%".';
+        }
+        if (!body.free_pct_enabled && !body.retention_enabled) {
+          return 'Pilih minimal satu pemicu: sisa ruang kosong, masa ' +
+            'penyimpanan (hari), atau keduanya.';
+        }
+        if (body.free_pct_enabled && (body.free_pct < 1 || body.free_pct > 95)) {
+          return 'Sisa ruang kosong harus di antara 1 dan 95 persen.';
+        }
+        if (body.retention_enabled && (body.retention_days < 1 || body.retention_days > 3650)) {
+          return 'Jumlah hari penyimpanan harus di antara 1 dan 3650.';
+        }
+        return null;
+      }
+
+      function showError(message) {
+        var box = $('triggerError');
+        if (!message) { box.style.display = 'none'; box.innerHTML = ''; return; }
+        box.style.display = '';
+        box.innerHTML = '<div class="danger-box">&#9888;&#65039; ' + esc(message) + '</div>';
+      }
+
+      /* ----------------------------------------------------------- render */
+      function storageAreas() {
+        return (STATE && STATE.storage && STATE.storage.areas) || [];
+      }
+
+      function fillStorageSelect() {
+        var select = $('selectStorage');
+        var keep = select.value;
+        var html = '<option value="all">Seluruh Storage (All Storage)</option>';
+        storageAreas().forEach(function (area) {
+          html += '<option value="' + esc(area.id) + '">' + esc(area.name) +
+            ' — Id ' + esc(area.id) + ' (' + pct(area.used_percent) + ' terpakai)</option>';
+        });
+        select.innerHTML = html;
+        select.value = keep || 'all';
+        if (!select.value) select.value = 'all';
+      }
+
+      function renderRuleChips() {
+        var box = $('ruleChips');
+        var filters = (STATE && STATE.filters) || [];
+        if (!STATE || STATE.filter_error) {
+          box.innerHTML = '<span class="text-sm text-muted">Daftar aturan tidak ' +
+            'dapat dibaca: ' + esc((STATE && STATE.filter_error) || 'tidak diketahui') + '</span>';
+          return;
+        }
+        var html = '<span class="rule-chip new-rule' + (SELECTED === 'new' ? ' active' : '') +
+          '" data-id="new">&#10133; Aturan Baru</span>';
+        html += filters.map(function (item) {
+          var active = String(item.id) === String(SELECTED);
+          var mark = item.auto_delete ? ' &#128465;&#65039;' : '';
+          return '<span class="rule-chip' + (active ? ' active' : '') +
+            '" data-id="' + esc(item.id) + '">' + esc(item.name) + mark + '</span>';
+        }).join('');
+        box.innerHTML = html;
+        $('badgeFilterCount').textContent = filters.length + ' aturan';
+
+        Array.prototype.forEach.call(box.querySelectorAll('.rule-chip'), function (chip) {
+          chip.addEventListener('click', function () {
+            var id = chip.getAttribute('data-id');
+            SELECTED = id === 'new' ? 'new' : Number(id);
+            PREVIEW = null;
+            load(true);
+          });
+        });
+      }
+
+      function renderRuleForm() {
+        var rule = (STATE && STATE.rule) || null;
+        if (SELECTED === 'new' || !rule) {
+          SAVED_ID = null;
+          $('inputName').value = '';
+          $('selectStorage').value = 'all';
+          $('chkFree').checked = true;
+          $('inputFreePct').value = 15;
+          $('chkRetention').checked = false;
+          $('inputDays').value = 14;
+          $('selectStrategy').value = 'dashboard';
+          $('chkBackground').checked = true;
+          $('inputInterval').value = 60;
+          $('inputLimit').value = 100;
+          $('btnDelete').style.display = 'none';
+        } else {
+          SAVED_ID = rule.name ? (STATE.filter ? STATE.filter.id : null) : null;
+          $('inputName').value = rule.name || '';
+          $('selectStorage').value = rule.storage_scope === 'all'
+            ? 'all' : String(rule.storage_scope);
+          $('chkFree').checked = !!rule.free_pct_enabled;
+          $('inputFreePct').value = rule.free_pct === null || rule.free_pct === undefined
+            ? 15 : Math.round(rule.free_pct);
+          $('chkRetention').checked = !!rule.retention_enabled;
+          $('inputDays').value = rule.retention_days || 14;
+          $('selectStrategy').value = rule.retention_strategy || 'dashboard';
+          $('chkBackground').checked = !!rule.background;
+          $('inputInterval').value = rule.execute_interval || 60;
+          $('inputLimit').value = rule.limit || 100;
+          $('btnDelete').style.display = '';
+        }
+        renderTriggerState();
+        renderAdvancedSaved();
+        renderSummary();
+      }
+
+      function renderTriggerState() {
+        var freeOn = $('chkFree').checked;
+        var retOn = $('chkRetention').checked;
+
+        $('boxFree').classList.toggle('on', freeOn);
+        $('boxRetention').classList.toggle('on', retOn);
+        $('bodyFree').style.display = freeOn ? '' : 'none';
+        $('bodyRetention').style.display = retOn ? '' : 'none';
+
+        var free = num($('inputFreePct'), 15);
+        var used = Math.max(0, Math.min(100, 100 - free));
+        $('conversionLine').innerHTML = 'Sisa ' + esc(free) + '% kosong &rarr; ' +
+          '<strong>Disk Percent &ge; ' + esc(used) + '</strong> terpakai.';
+
+        var days = num($('inputDays'), 14);
+        var strategy = $('selectStrategy').value;
+        var cutoff = new Date(Date.now() - days * 86400000);
+        var stamp = cutoff.getFullYear() + '-' +
+          String(cutoff.getMonth() + 1).padStart(2, '0') + '-' +
+          String(cutoff.getDate()).padStart(2, '0') + ' ' +
+          String(cutoff.getHours()).padStart(2, '0') + ':' +
+          String(cutoff.getMinutes()).padStart(2, '0') + ':00';
+        $('cutoffLine').innerHTML = strategy === 'dashboard'
+          ? 'Dashboard akan memakai batas waktu <strong>' + esc(stamp) +
+            '</strong> dan memperbaruinya otomatis setiap kali aturan dijalankan.'
+          : 'ZoneMinder akan memakai batas waktu <strong>' + esc(stamp) +
+            '</strong> secara tetap. Tanggal ini TIDAK diperbarui sendiri, jadi ' +
+            'simpan ulang aturan secara berkala.';
+
+        $('strategyHelp').textContent = strategy === 'dashboard'
+          ? 'ZoneMinder tidak punya istilah "umur rekaman", jadi tanggal batasnya ' +
+            'harus diperbarui dari luar. Dengan pilihan ini, dashboard menulis ' +
+            'ulang tanggal batas setiap kali aturan disimpan atau dijalankan.'
+          : 'Pilihan ini menuliskan tanggal batas sebagai nilai tetap di kriteria ' +
+            'ZoneMinder. Aturan akan berhenti relevan saat tanggalnya lewat, ' +
+            'sehingga harus disimpan ulang berkala.';
+
+        var badge = $('badgeTrigger');
+        if (freeOn && retOn) {
+          badge.className = 'badge badge-success';
+          badge.textContent = 'Dua pemicu aktif';
+        } else if (freeOn) {
+          badge.className = 'badge badge-info';
+          badge.textContent = 'Pemicu: kapasitas';
+        } else if (retOn) {
+          badge.className = 'badge badge-info';
+          badge.textContent = 'Pemicu: masa simpan';
+        } else {
+          badge.className = 'badge badge-danger';
+          badge.textContent = 'Belum ada pemicu';
+        }
+      }
+
+      function renderScopeNote() {
+        var box = $('scopeNote');
+        var areas = storageAreas();
+        var scope = $('selectStorage').value;
+        var measured = null;
+        if (scope === 'all') {
+          measured = areas.length ? areas[0] : null;
+        } else {
+          areas.forEach(function (area) {
+            if (String(area.id) === String(scope)) measured = area;
+          });
+        }
+
+        if (scope === 'all' && measured) {
+          box.innerHTML = '<div class="warn-box">&#9888;&#65039; ' +
+            '<strong>Catatan penting untuk Seluruh Storage:</strong> ZoneMinder ' +
+            'mengukur kapasitas dari storage dengan Id terkecil, yaitu ' +
+            '<strong>' + esc(measured.name) + ' (Id ' + esc(measured.id) + ')</strong>. ' +
+            'Storage lain yang penuh tidak akan memicu penghapusan. Untuk menjaga ' +
+            'storage tertentu, pilih storage itu langsung.</div>';
+        } else if (measured) {
+          box.innerHTML = '<div class="hint-box">&#128161; Aturan ini mengukur ' +
+            'kapasitas <strong>' + esc(measured.name) + '</strong> (Id ' +
+            esc(measured.id) + ') &mdash; ' + pct(measured.used_percent) +
+            ' terpakai, sisa ruang kosong ' + pct(measured.free_percent) + '.</div>';
+        } else {
+          box.innerHTML = '';
+        }
+
+        $('scopeMeasured').textContent = measured
+          ? measured.name + ' (Id ' + measured.id + ')' : '—';
+        $('scopeUsage').textContent = measured
+          ? pct(measured.used_percent) + ' terpakai · sisa ' + pct(measured.free_percent)
+          : '—';
+        $('scopeCurrent').textContent = scope === 'all'
+          ? 'Seluruh Storage (tanpa term StorageId)'
+          : 'Storage Id ' + scope;
+      }
+
+      function renderSummary() {
+        var name = $('inputName').value.trim();
+        $('valRuleName').textContent = name || (SELECTED === 'new' ? 'Aturan Baru' : '—');
+        var bits = [];
+        if ($('chkBackground').checked) bits.push('latar belakang');
+        else bits.push('manual');
+        bits.push('tiap ' + num($('inputInterval'), 60) + ' detik');
+        bits.push('maks ' + num($('inputLimit'), 100) + '/siklus');
+        $('valRuleDesc').textContent = bits.join(' · ');
+
+        var scope = $('selectStorage').value;
+        $('valScope').textContent = scope === 'all'
+          ? 'Seluruh Storage' : ('Storage Id ' + scope);
+        var areas = storageAreas();
+        var measured = null;
+        if (scope === 'all') { measured = areas.length ? areas[0] : null; }
+        else {
+          areas.forEach(function (a) { if (String(a.id) === String(scope)) measured = a; });
+        }
+        $('valScopeDesc').textContent = measured
+          ? 'Diukur: ' + measured.name + ' (' + pct(measured.used_percent) + ' terpakai)'
+          : 'Tidak ada data pemakaian';
+
+        var parts = [];
+        if ($('chkFree').checked) {
+          parts.push('sisa kosong ' + num($('inputFreePct'), 15) + '%');
+        }
+        if ($('chkRetention').checked) {
+          parts.push('umur > ' + num($('inputDays'), 14) + ' hari');
+        }
+        $('valTriggers').textContent = parts.length ? parts.join(' + ') : 'Belum ada';
+        $('valTriggersDesc').textContent = parts.length
+          ? 'Rekaman berjalan, ter-archive, dan terkunci tetap aman.'
+          : 'Aktifkan minimal satu pemicu purge.';
+      }
+
+      function renderStorageTable() {
+        var rows = [];
+        var areas = storageAreas();
+        if (!STATE || !STATE.storage || !STATE.storage.ok) {
+          $('storageRows').innerHTML =
+            '<tr><td colspan="6" class="text-sm text-muted">Data storage tidak ' +
+            'tersedia: ' + esc((STATE && STATE.storage && STATE.storage.error) || 'tidak diketahui') +
+            '</td></tr>';
+          $('storageStamp').textContent = '—';
+          return;
+        }
+        if (!areas.length) {
+          $('storageRows').innerHTML =
+            '<tr><td colspan="6" class="text-sm text-muted">ZoneMinder tidak mengembalikan data storage.</td></tr>';
+          return;
+        }
+        areas.forEach(function (area) {
+          var used = Number(area.used_percent) || 0;
+          var cls = used >= 90 ? 'bar danger' : (used >= 75 ? 'bar warn' : 'bar');
+          rows.push('<tr>' +
+            '<td>' + esc(area.name) + '</td>' +
+            '<td class="num">' + esc(area.id) + '</td>' +
+            '<td class="num">' + pct(area.used_percent) + '</td>' +
+            '<td class="num">' + pct(area.free_percent) + '</td>' +
+            '<td><div class="' + cls + '"><span style="width:' +
+              Math.max(0, Math.min(100, used)) + '%"></span></div></td>' +
+            '<td class="num">' + esc(area.used_human || '—') + ' / ' +
+              esc(area.total_human || '—') + '</td>' +
+            '</tr>');
+        });
+        $('storageRows').innerHTML = rows.join('');
+        $('storageStamp').textContent = STATE.updater && STATE.updater.ok
+          ? 'Filter Update DiskSpace: ' + (STATE.updater.background ? 'aktif' : 'nonaktif')
+          : '';
+      }
+
+      function renderPreview() {
+        var body = $('previewBody');
+        if (!PREVIEW) {
+          body.innerHTML = '<div class="text-sm text-muted">Tekan ' +
+            '<strong>Cek Target</strong> untuk melihat jumlah rekaman yang cocok, ' +
+            'total ukurannya, cakupan storage, dan rentang tanggalnya.</div>';
+          return;
+        }
+        var p = PREVIEW;
+        var range = (p.first_event && p.last_event)
+          ? fmtTime(p.first_event) + ' → ' + fmtTime(p.last_event)
+          : 'Tidak ada rekaman pada rentang ini';
+        var guard = p.guard || {};
+        body.innerHTML =
+          '<div class="preview-grid">' +
+            '<div class="preview-cell"><div class="p-label">Rekaman cocok</div>' +
+              '<div class="p-value">' + esc(p.matched) + '</div>' +
+              '<div class="p-desc">' + esc(p.matched_human || '0 B') + ' total</div></div>' +
+            '<div class="preview-cell"><div class="p-label">Dihapus siklus ini</div>' +
+              '<div class="p-value">' + esc(p.will_delete) + '</div>' +
+              '<div class="p-desc">' + esc(p.delete_human || '0 B') + ' · batas ' +
+              esc(p.limit) + '</div></div>' +
+            '<div class="preview-cell"><div class="p-label">Sisa berikutnya</div>' +
+              '<div class="p-value">' + esc(p.history_hole) + '</div>' +
+              '<div class="p-desc">rekaman menunggu siklus berikutnya</div></div>' +
+            '<div class="preview-cell"><div class="p-label">Cakupan storage</div>' +
+              '<div class="p-value" style="font-size:14px;">' +
+              esc(p.storage_scope_label || '—') + '</div>' +
+              '<div class="p-desc">' + esc(range) + '</div></div>' +
+          '</div>';
+
+        var catatan = [];
+        if (p.ignored_terms && p.ignored_terms.length) {
+          catatan.push('Term berikut tidak dapat diterjemahkan ke pratinjau: ' +
+            p.ignored_terms.join(', ') + '. ZoneMinder tetap memakainya saat ' +
+            'berjalan, tetapi angka di atas belum memperhitungkannya.');
+        }
+        if ($('chkRetention').checked && $('selectStrategy').value === 'zoneminder') {
+          catatan.push('Strategi retensi "Murni term ZoneMinder" memakai tanggal ' +
+            'beku yang TIDAK disegarkan otomatis: batas ' +
+            esc(p.rule && p.rule.retention_cutoff ? p.rule.retention_cutoff : '—') +
+            '. Simpan ulang aturan setiap kali ingin tanggal baru.');
+        }
+        if ($('selectStorage').value === 'all') {
+          catatan.push('Mode Seluruh Storage mengukur storage ber-Id terkecil, ' +
+            'bukan tiap storage terpisah.');
+        }
+        $('termWarnings').innerHTML = catatan.length
+          ? catatan.map(function (c) { return '&#8226; ' + esc(c); }).join('<br>')
+          : 'Tidak ada catatan.';
+
+        var notes = [];
+        if (p.matched === 0) {
+          notes.push('Belum ada rekaman yang cocok dengan aturan ini. Bila tabel ' +
+            'Events masih kosong atau semua rekaman lebih baru dari batas umur, ' +
+            'angka 0 memang benar.');
+        }
+        if (guard.unfinished) {
+          notes.push(guard.unfinished + ' rekaman sedang berjalan dan dilindungi.');
+        }
+        if (guard.missing_size) {
+          notes.push(guard.missing_size + ' rekaman belum punya ukuran di database, ' +
+            'sehingga total ukuran bisa lebih kecil dari kenyataan.');
+        }
+        if (p.ignored_terms && p.ignored_terms.length) {
+          notes.push('Term yang tidak dapat dipratinjau: ' + p.ignored_terms.join(', ') + '.');
+        }
+        if (notes.length) {
+          body.innerHTML += '<div class="hint-box" style="margin-top: 12px;">' +
+            notes.map(function (n) { return '&#8226; ' + esc(n); }).join('<br>') + '</div>';
+        }
+      }
+
+      function renderExplain(explanation) {
+        if (!explanation || !explanation.length) { $('explainList').innerHTML = '—'; return; }
+        $('explainList').innerHTML = explanation.map(function (line) {
+          return '<div>&#8226; ' + esc(line) + '</div>';
+        }).join('');
+      }
+
+      function renderAdvancedSaved() {
+        var filter = (SELECTED === 'new') ? null : (STATE && STATE.filter);
+        if (filter && filter.query) {
+          $('queryJson').textContent = JSON.stringify(filter.query, null, 2);
+          $('groupSavedFilter').style.display = '';
+          $('savedQueryJson').textContent = JSON.stringify(filter.query, null, 2);
+        } else {
+          $('queryJson').textContent = 'Belum ada aturan tersimpan untuk pilihan ini.';
+          $('groupSavedFilter').style.display = 'none';
+        }
+      }
+
+      function renderLogs() {
+        var box = $('logBody');
+        if (SELECTED === 'new') {
+          box.innerHTML = '<div class="text-sm text-muted">Aturan ini belum ' +
+            'tersimpan, jadi belum ada log. Simpan aturan terlebih dahulu, lalu ' +
+            'ZoneMinder akan menulis baris log setiap kali aturan berjalan.</div>';
+          return;
+        }
+        var logs = (STATE && STATE.logs) || { ok: false, rows: [] };
+        if (!logs.ok) {
+          box.innerHTML = '<div class="text-sm text-muted">Log tidak dapat dibaca' +
+            (logs.error ? ': ' + esc(logs.error) : '.') + '</div>';
+          return;
+        }
+        if (!logs.rows.length) {
+          box.innerHTML = '<div class="text-sm text-muted">Belum ada baris log yang ' +
+            'menyebut aturan ini. ZoneMinder akan menulisnya saat aturan dijalankan.</div>';
+          return;
+        }
+        box.innerHTML = logs.rows.map(function (row) {
+          return '<div class="log-line level-' + esc(row.level) + '">' +
+            '<span class="t">' + esc(fmtTime(row.at)) + '</span> ' +
+            '<span class="t">[' + esc(row.component) + '/' + esc(row.code) + ']</span> ' +
+            '<span class="m">' + esc(row.message) + '</span></div>';
+        }).join('');
+      }
+
+      /* ----------------------------------------------------------- aksi */
+      function load(resetForm) {
+        // Pratinjau selalu dibuang saat data dimuat ulang: angka lama yang
+        // masih terpampang setelah aturan berubah adalah informasi menyesatkan.
+        PREVIEW = null;
+        var url = '/api/filters/status';
+        if (SELECTED !== null && SELECTED !== 'new') {
+          url += '?filter_id=' + encodeURIComponent(SELECTED);
+        }
+        return get(url).then(function (data) {
+          STATE = data || {};
+          if (SELECTED === null) {
+            SELECTED = (STATE.filters && STATE.filters.length)
+              ? STATE.filters[0].id : 'new';
+          }
+          fillStorageSelect();
+          renderRuleChips();
+          if (resetForm !== false) renderRuleForm();
+          renderScopeNote();
+          renderStorageTable();
+          renderPreview();
+          renderLogs();
+          $('diskNote').textContent = STATE.db && STATE.db.available
+            ? 'Angka pemakaian diambil dari ZoneMinder (bukan diukur dari container ' +
+              'dashboard), karena hanya ZoneMinder yang melihat folder rekaman.'
+            : ('Database ZoneMinder tidak dapat dibaca: ' +
+               (STATE.db ? STATE.db.message : 'tidak diketahui'));
+        }).catch(function (err) {
+          toast('Gagal memuat data: ' + err.message, 'error');
+        });
+      }
+
+      function doPreview() {
+        var problem = validateLocal();
+        if (problem) { showError(problem); return Promise.resolve(); }
+        showError(null);
+        return post('/api/filters/rule/preview', formPayload()).then(function (data) {
+          PREVIEW = data;
+          renderPreview();
+          if (data.rule) {
+            renderExplain(data.explanation);
+            $('queryJson').textContent = JSON.stringify(formPayloadPreview(data), null, 2);
+          }
+          toast('Pratinjau selesai: ' + data.matched + ' rekaman cocok.', 'info');
+        }).catch(function (err) {
+          showError(err.message);
+          toast(err.message, 'error');
+        });
+      }
+
+      function formPayloadPreview(data) {
+        return {
+          catatan: 'Kriteria yang akan disimpan bila tombol Simpan ditekan',
+          name: data.rule.name,
+          triggers: data.rule.triggers,
+          used_percent: data.rule.used_percent,
+          free_percent: data.rule.free_percent,
+          retention_days: data.rule.retention_days,
+          retention_cutoff: data.rule.retention_cutoff,
+          storage_id: data.rule.storage_id,
+          limit: data.rule.limit,
+          where: data.where
+        };
+      }
+
+      function doSave() {
+        var problem = validateLocal();
+        if (problem) { showError(problem); return Promise.resolve(); }
+        showError(null);
+        return post('/api/filters/rule/save', formPayload()).then(function (data) {
+          SAVED_ID = data.filter_id;
+          SELECTED = data.filter_id;
+          toast(data.created
+            ? 'Aturan baru dibuat: ' + data.name
+            : 'Aturan diperbarui: ' + data.name, 'success');
+          // Peringatan dari backend (mis. penulisan sidecar gagal) TIDAK boleh
+          // hilang: itu perubahan perilaku yang tidak diinginkan operator.
+          if (data.warnings && data.warnings.length) {
+            showError(data.warnings.join(' '));
+            toast(data.warnings[0], 'error');
+          }
+          return load(true);
+        }).catch(function (err) {
+          showError(err.message);
+          toast('Gagal menyimpan: ' + err.message, 'error');
+        });
+      }
+
+      function openModal() {
+        var problem = validateLocal();
+        if (problem) { showError(problem); return; }
+        // Aturan baru boleh langsung dijalankan: backend menyimpan isian form
+        // lebih dulu, sehingga yang dieksekusi persis seperti modal ini.
+        showError(null);
+        post('/api/filters/rule/preview', formPayload()).then(function (data) {
+          PREVIEW = data;
+          renderPreview();
+          $('modalRule').textContent = $('inputName').value.trim() || '—';
+          $('modalScope').textContent = data.storage_scope_label || '—';
+          var parts = [];
+          if (data.rule.triggers.free_storage) {
+            parts.push('sisa kosong ' + data.rule.free_percent + '%');
+          }
+          if (data.rule.triggers.retention) {
+            parts.push('umur > ' + data.rule.retention_days + ' hari');
+          }
+          $('modalTrigger').textContent = parts.join(' + ') || '—';
+          $('modalMatched').textContent = data.matched + ' rekaman';
+          $('modalWillDelete').textContent = data.will_delete + ' rekaman (batas ' +
+            data.limit + ')';
+          $('modalBytes').textContent = data.delete_human || '0 B';
+          $('modalRange').textContent = (data.first_event && data.last_event)
+            ? fmtTime(data.first_event) + ' → ' + fmtTime(data.last_event)
+            : 'Tidak ada rekaman';
+          $('modalExtra').textContent = 'Penghapusan memakai jalur ZoneMinder ' +
+            'Event::delete(), sehingga file rekaman, frame, dan baris database ' +
+            'ikut bersih. Rekaman berjalan, ter-archive, dan terkunci dilewati.';
+          $('confirmModal').classList.add('active');
+        }).catch(function (err) {
+          showError(err.message);
+          toast(err.message, 'error');
+        });
+      }
+
+      function runNow() {
+        var body = formPayload();
+        body.confirm = 'DELETE';
+        $('btnConfirmRun').disabled = true;
+        post('/api/filters/run-once', body).then(function (data) {
+          $('confirmModal').classList.remove('active');
+          if (data.warnings && data.warnings.length) {
+            showError(data.warnings.join(' '));
+          }
+          if (data.skipped_reason) {
+            toast('Tidak ada yang dihapus: ' + data.skipped_reason, 'info');
+          } else {
+            toast('Selesai: ' + data.deleted + ' rekaman dihapus, ' +
+              (data.freed_human || '0 B') + ' dibebaskan.', 'success');
+          }
+          if (data.matched === 0 && !data.skipped_reason) {
+            toast('Tidak ada rekaman yang cocok dengan aturan ini.', 'info');
+          }
+          if (data.filter_id) {
+            // Aturan baru langsung dibuat oleh backend saat dijalankan, jadi
+            // halaman harus mengikuti id itu agar log dan statusnya tampil.
+            SAVED_ID = data.filter_id;
+            SELECTED = data.filter_id;
+          }
+          return load(true);
+        }).catch(function (err) {
+          toast('Gagal menjalankan: ' + err.message, 'error');
+        }).then(function () {
+          $('btnConfirmRun').disabled = false;
+        });
+      }
+
+      function openDelete() {
+        $('deleteName').textContent = $('inputName').value.trim() || '—';
+        $('deleteModal').classList.add('active');
+      }
+
+      function doDelete() {
+        post('/api/filters/rule/delete', { filter_id: SAVED_ID, confirm: 'DELETE' })
+          .then(function (data) {
+            $('deleteModal').classList.remove('active');
+            toast(data.message || 'Aturan dihapus.', 'success');
+            SELECTED = 'new';
+            SAVED_ID = null;
+            return load(true);
+          }).catch(function (err) {
+            toast('Gagal menghapus: ' + err.message, 'error');
+          });
+      }
+
+      function doUpdateDisk() {
+        $('btnUpdateDisk').disabled = true;
+        post('/api/filters/update-disk', {}).then(function (data) {
+          var notes = (data.notes || []).join(' ');
+          toast('Data disk space diperbarui.' + (notes ? ' ' + notes : ''), 'success');
+          return load(false);
+        }).catch(function (err) {
+          toast('Gagal memperbarui disk space: ' + err.message, 'error');
+        }).then(function () {
+          $('btnUpdateDisk').disabled = false;
+        });
+      }
+
+      /* ----------------------------------------------------------- wiring */
+      ['inputName', 'inputFreePct', 'inputDays', 'inputInterval', 'inputLimit',
+       'selectStorage', 'selectStrategy'].forEach(function (id) {
+        var el = $(id);
+        var evt = (el.tagName === 'SELECT') ? 'change' : 'input';
+        el.addEventListener(evt, function () {
+          renderTriggerState();
+          renderScopeNote();
+          renderSummary();
+          showError(null);   // pesan lama tidak boleh menempel setelah diperbaiki
+          PREVIEW = null;
+          renderPreview();
+        });
+      });
+
+      ['chkFree', 'chkRetention', 'chkBackground'].forEach(function (id) {
+        $(id).addEventListener('change', function () {
+          renderTriggerState();
+          renderSummary();
+          showError(null);
+          PREVIEW = null;
+          renderPreview();
+        });
+      });
+
+      $('btnPreview').addEventListener('click', doPreview);
+      $('btnSave').addEventListener('click', doSave);
+      $('btnRunNow').addEventListener('click', openModal);
+      $('btnDelete').addEventListener('click', openDelete);
+      $('btnUpdateDisk').addEventListener('click', doUpdateDisk);
+      $('btnReload').addEventListener('click', function () { load(true); });
+      $('btnReloadLogs').addEventListener('click', function () { load(false); });
+
+      $('btnToggleAdvanced').addEventListener('click', function () {
+        var body = $('advancedBody');
+        var hidden = body.classList.toggle('advanced-hidden');
+        this.textContent = hidden ? 'Tampilkan Kriteria' : 'Sembunyikan Kriteria';
+      });
+
+      $('btnCancelModal').addEventListener('click', function () {
+        $('confirmModal').classList.remove('active');
+      });
+      $('btnCancelModal2').addEventListener('click', function () {
+        $('confirmModal').classList.remove('active');
+      });
+      $('btnConfirmRun').addEventListener('click', runNow);
+
+      // Escape menutup modal apa pun yang terbuka. Tanpa ini, operator yang
+      // ragu bisa terjebak di dialog konfirmasi penghapusan.
+      document.addEventListener('keydown', function (evt) {
+        if (evt.key !== 'Escape') return;
+        $('confirmModal').classList.remove('active');
+        $('deleteModal').classList.remove('active');
+      });
+
+      $('btnCancelDelete').addEventListener('click', function () {
+        $('deleteModal').classList.remove('active');
+      });
+      $('btnCancelDelete2').addEventListener('click', function () {
+        $('deleteModal').classList.remove('active');
+      });
+      $('btnConfirmDelete').addEventListener('click', doDelete);
+
+      load(true);
+    })();
+  </script>
+</body>
+</html>

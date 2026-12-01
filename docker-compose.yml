@@ -213,6 +213,16 @@ services:
       # Nilainya TIDAK ditulis di file ini; isi di .env (dokumentasi di
       # .env.example). Bisa juga ditaruh di data/func_token.txt.
       - FUNC_TOKEN=${FUNC_TOKEN:-}
+      # --- Akses DB untuk tab Auto-Purge & Storage -------------------------
+      # ZoneMinder 1.38.6 tidak punya REST API untuk tabel `Filters`
+      # (GET /zm/api/filters.json -> 404), sehingga filter PurgeWhenFull
+      # hanya bisa dibaca/ditulis lewat database. Karena itu dashboard perlu
+      # kredensial DB. Password TIDAK ditaruh di environment: dipakai file
+      # docker secret yang sama dengan service zoneminder (ZM_DB_PASS_FILE).
+      - ZM_DB_HOST=db
+      - ZM_DB_NAME=zm
+      - ZM_DB_USER=zmuser
+      - ZM_DB_PASS_FILE=/run/secrets/zm_db_pass
       - WSGI_THREADS=${WSGI_THREADS:-64}
       # Keamanan sesi login. Semua ini DIBACA oleh html_dashboard/auth.py dan
       # app.py; sebelumnya tidak diteruskan compose sehingga nilai .env
@@ -228,11 +238,16 @@ services:
       - ./html_dashboard:/app
       - ./data:/app/data
 
+    secrets:
+      - zm_db_pass
+
     networks:
       - cctv_net
 
     depends_on:
       - zoneminder
+      # Tab Auto-Purge membaca tabel Filters; pastikan DB siap lebih dulu.
+      - db
 
   # --------------------------------------------------------
   # 5. Camera Health Checker Service

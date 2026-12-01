@@ -3610,6 +3610,32 @@ def api_zones_for_monitor(monitor_id):
 
 
 # ==============================================================================
+# AUTO-PURGE & STORAGE (tab terpisah)
+# ==============================================================================
+# Halaman ini butuh DUA sumber data yang berbeda sifatnya:
+#   1. Pemakaian disk  -> /zm/api/storage.json (ZoneMinder yang melihat disk)
+#   2. Isi filter      -> tabel `Filters` (ZM 1.38.6 tidak punya API filter;
+#                         GET /zm/api/filters.json terbukti 404 di server ini)
+# Keduanya disatukan di zm_purge.py supaya app.py tidak makin panjang.
+#
+# Registrasi diletakkan di SINI, bukan di atas, karena modul itu memakai
+# zm_api_get()/zm_delete() milik app.py: keduanya harus sudah terdefinisi
+# saat halaman pertama kali dipakai.
+from zm_purge import register_auto_purge  # noqa: E402
+
+register_auto_purge(app, zm_get=zm_api_get, zm_delete=zm_delete)
+
+# Tab "Filter" melengkapi Auto-Purge: daftar SEMUA filter ZM, pemilihan target
+# storage (satu storage atau seluruh storage), pratinjau jumlah/ukuran event
+# sebelum menghapus, dan template cepat. Registrasi HARUS setelah
+# register_auto_purge() karena modul ini memakai helper zm_purge.py (koneksi
+# DB, parse/dump Query_json, run_once) yang handler ZM-nya dipasang di atas.
+from zm_filters import register_filter_routes  # noqa: E402
+
+register_filter_routes(app)
+
+
+# ==============================================================================
 # MAIN ENTRYPOINT
 # ==============================================================================
 if __name__ == "__main__":

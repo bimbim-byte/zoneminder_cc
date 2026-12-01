@@ -78,6 +78,18 @@ Sistem ini dibangun menggunakan arsitektur *microservices* terisolasi dalam satu
   - **Lazy load viewport**: kamera hanya dimuat saat terlihat di layar, sehingga hemat bandwidth dan CPU.
   - **Batas stream bersamaan** (dapat diatur) dengan indikator `live` / `antre` untuk menjaga kestabilan server.
   - Mode layar penuh per kamera, jeda massal, dan URL langsung yang bisa dijadikan bookmark atau kiosk display.
+- **🗑️ Auto-Purge & Storage (tanpa buka ZoneMinder)**:
+  - Pemakaian storage dan sisa ruang kosong **Default** serta **NewStorage**, diambil dari ZoneMinder sendiri (bukan dari container dashboard).
+  - Pengaturan aturan `PurgeWhenFull` dengan bahasa operator: *Batas Sisa Storage (%)*, *Jadwal Cek Otomatis*, *Jumlah Maksimal Hapus per Siklus*, dan tombol latar belakang.
+  - Tombol **Perbarui Data Disk Space** dan **Jalankan Sekali Sekarang** (dengan dialog konfirmasi).
+  - Semua perubahan dan penghapusan tercatat di `data/purge_audit.jsonl`.
+- **🔎 Filter & Pembersihan Rekaman (form aturan purge ramah operator)**:
+  - **Formulir bahasa sehari-hari**: beri nama aturan (mis. `Purge NewStorage 15%` atau `Retensi 14 Hari`), pilih target storage (satu storage atau **Seluruh Storage**), lalu tentukan pemicunya.
+  - **Pemicu opsional yang bisa dikombinasikan**: *Sisa Ruang Kosong* (default 15%, rentang 1–95) dan/atau *Masa Penyimpanan* dalam hari (7/14/30 dst). Minimal satu pemicu wajib aktif — diperiksa di browser **dan** di backend.
+  - **Pratinjau Target**: tombol *Cek Target* menampilkan jumlah rekaman yang cocok, total ukuran yang akan terhapus, cakupan storage, dan rentang waktunya **sebelum** ada yang dihapus.
+  - Indikator pengaman yang selalu aktif dan tidak bisa dimatikan: rekaman berjalan (`End Date/Time is not NULL`), rekaman **ter-archive** (`Unarchived Only`), dan rekaman `Locked` tidak ikut terhapus.
+  - Status operasional: **Run filter in background**, **Execute interval** (default 60 detik), **Limit to first** (default 100), tombol **Perbarui Disk Space**, serta log `zmfilter` terakhir dari tabel `Logs`.
+  - Detail teknis (`Query_json`, `DiskPercent`, `StartDateTime`) disembunyikan di balik toggle **Mode Lanjutan**.
 - **📡 Log Kesehatan Kamera di Log Container**:
   - Setiap perubahan status (ONLINE/OFFLINE) dan jumlah fungsi monitor yang diperbarui dicatat ke log `cctv_checker_service`.
   - URL RTSP ditulis tanpa kredensial, sehingga aman disalin ke tiket atau chat.
@@ -96,6 +108,8 @@ Sistem ini dibangun menggunakan arsitektur *microservices* terisolasi dalam satu
 | **Kelola Monitor ZoneMinder** | `https://<IP_SERVER>/zoneminder.html` | CRUD kamera, edit, quick toggle, dan kendali checker |
 | **Burst Add Massal (Upgraded)** | `https://<IP_SERVER>/burst.html` | Pendaftaran massal via Quick Paste RTSP & Excel |
 | **Tambah Kamera Tunggal** | `https://<IP_SERVER>/add_camera.html` | Form tambah 1 kamera RTSP secara instan |
+| **Auto-Purge & Storage** | `https://<IP_SERVER>:9443/auto-purge` | Atur kapan rekaman lama dihapus otomatis & pantau sisa ruang penyimpanan |
+| **Filter & Pembersihan** | `https://<IP_SERVER>:9443/filter` | Buat aturan purge berbahasa operator (nama, target storage, sisa free space / masa simpan), cek pratinjau dampak, lalu jalankan |
 | **Wall Dashboard (Pilih Kamera)** | `https://<IP_SERVER>/wall` | Pilih seluruh kamera atau sebagian group (multi-group) |
 | **Wall Dashboard (Grid Live)** | `https://<IP_SERVER>/wall/view?mode=all` | Grid live stream kamera, atur kolom/rasio/resolusi/FPS |
 | **ZoneMinder (port langsung)** | — | **Tidak tersedia.** Port ZM hanya `expose` di network internal; akses wajib lewat Caddy (`:443/zm/` atau `:9443/zm/`) |
@@ -315,6 +329,169 @@ https://<IP_SERVER>/wall/view?mode=ids&ids=8,10,21
 
 ---
 
+### 6. Auto-Purge & Storage (Pembersihan Rekaman Otomatis)
+
+Halaman: `https://<IP_SERVER>:9443/auto-purge` (login dashboard wajib).
+
+Halaman ini menggantikan langkah manual "buka ZoneMinder → Filter →
+PurgeWhenFull → ubah angka → Update used disk space". Semua angka di halaman
+memakai bahasa operator, bukan istilah internal ZoneMinder.
+
+| Kontrol | Arti | Nilai bawaan |
+| :--- | :--- | :--- |
+| **Batas Sisa Storage (%)** | Rekaman lama mulai dihapus saat sisa ruang kosong tinggal angka ini | 15 (= 85% terpakai) |
+| **Jadwal Cek Otomatis (detik)** | Seberapa sering sistem memeriksa kapasitas disk | 60 |
+| **Jumlah Maksimal Hapus per Siklus** | Batas rekaman yang dihapus tiap pengecekan agar server tidak terbebani | 100 |
+| **Jalankan di Latar Belakang** | Bila dimatikan, aturan tersimpan tetapi tidak dijalankan sendiri | aktif |
+| **Perbarui Data Disk Space** | Hitung ulang pemakaian disk lalu segarkan angka di halaman | — |
+| **Simpan Pengaturan** | Tulis aturan ke ZoneMinder | — |
+| **Jalankan Sekali Sekarang** | Jalankan pembersihan saat itu juga (ada dialog konfirmasi) | — |
+
+**Dua pengaman yang selalu aktif dan tidak bisa diubah dari halaman ini:**
+hanya rekaman yang **sudah selesai** (punya End Date/Time) dan **belum
+di-archive** yang boleh terhapus.
+
+**Hal yang perlu dipahami operator:**
+
+1. **Angka pemakaian berasal dari ZoneMinder, bukan dari dashboard.**
+   Container dashboard tidak melihat `/var/cache/zoneminder/events` maupun
+   mount NFS `/mnt/zoneminder_rec`. Karena itu angka diambil dari
+   `/zm/api/storage.json` milik ZoneMinder — rumusnya sama dengan yang dipakai
+   filter (`round((total-free)/total*100)`).
+2. **Filter bawaan hanya mengukur storage pertama.** ZoneMinder mengganti term
+   `DiskPercent` dengan pemakaian storage dengan Id terkecil (biasanya
+   **Default**). Bila yang penuh justru **NewStorage**, hapus otomatis tidak
+   terpicu sampai batas untuk storage itu diatur di konsol ZoneMinder. Halaman
+   ini menampilkan peringatan tersebut secara eksplisit.
+3. **Perubahan berlaku maksimal 5 menit kemudian.** Daemon `zmfilter.pl`
+   memuat ulang definisi filter setiap `ZM_FILTER_RELOAD_DELAY` (bawaan 300 s).
+4. **"Jalankan Sekali Sekarang" menghapus permanen.** File rekaman dan
+   barisnya di database hilang lewat API ZoneMinder sendiri
+   (`DELETE /zm/api/events/<id>.json` → `Event::delete()`). Aksi ini **tetap
+   ditolak** bila pemakaian disk masih di bawah ambang.
+5. **Rekaman tanpa ukuran.** Bila angka "ukuran rekaman" terlihat lebih kecil
+   dari kenyataan, jalankan filter **Update DiskSpace** di konsol ZoneMinder
+   agar ZM menghitung ulang ukuran tiap event.
+
+**Kebutuhan teknis:** tab ini membaca tabel `Filters` langsung ke database,
+karena ZoneMinder 1.38.6 tidak menyediakan API filter
+(`GET /zm/api/filters.json` → **404**). Container dashboard karena itu
+memerlukan `PyMySQL`, `ZM_DB_PASS_FILE` (docker secret yang sama dengan
+service `zoneminder`), dan `ZM_DB_HOST=db` — semuanya sudah diatur di
+`docker-compose.yml`. Rebuild sekali setelah memperbarui kode:
+
+```bash
+docker compose up -d --build ui-interface
+```
+
+**Audit:** setiap penyimpanan aturan, penghapusan, dan pembaruan data disk
+dicatat di `data/purge_audit.jsonl` (satu baris JSON per tindakan) dan
+diringkas pada kartu **Riwayat Tindakan** di halaman.
+
+---
+
+### 7. Filter & Pembersihan Rekaman (form aturan purge ramah operator)
+
+Halaman: `https://<IP_SERVER>:9443/filter` (login dashboard wajib).
+
+Tab ini melengkapi Auto-Purge: Auto-Purge mengurus **satu** filter
+(`PurgeWhenFull`) dengan tampilan paling sederhana, sedangkan tab Filter
+memperlihatkan **semua** filter di database, memberi kendali penuh atas
+**storage mana yang diukur**, dan menghitung **dampak penghapusan sebelum**
+tombol hapus ditekan.
+
+| Bagian | Fungsi |
+| :--- | :--- |
+| **Aturan Yang Ingin Diatur** | Chip berisi seluruh baris tabel `Filters` + tombol **Aturan Baru** (membuat baris baru di tabel `Filters`) |
+| **1. Identitas & Target Storage** | Input **Nama Aturan Purge** (maks. 64 karakter, harus unik) dan dropdown **Target Storage** berisi semua storage aktif dari API + opsi **Seluruh Storage** |
+| **2. Pemicu Purge** | Toggle **Sisa Ruang Kosong** (default 15%, rentang 1–95) dan/atau **Masa Penyimpanan** dalam hari (rentang 1–3650). Minimal satu wajib aktif |
+| **3. Proteksi & Eksekusi** | Pembacaan pengaman yang selalu aktif (berjalan / ter-archive / terkunci), `Run filter in background`, **Jadwal Cek** (default 60 s), **Batas Maksimal Hapus per Siklus** (default 100) |
+| **4. Pratinjau & Simpan** | Tombol *Cek Target*, *Perbarui Disk Space*, *Simpan Aturan Purge*, *Jalankan Sekali Sekarang* (modal konfirmasi), plus tabel pemakaian tiap storage |
+| **Mode Lanjutan** | Ringkasan terjemahan, `Query_json`, term yang tak dapat dipratinjau, dan kriteria yang benar-benar tersimpan |
+| **Eksekusi Terakhir** | Baris log `zmfilter` terakhir dari tabel `Logs` |
+
+**Terjemahan isian menjadi kriteria ZoneMinder:**
+
+| Isian operator | Yang ditulis ke `Query_json` |
+| :--- | :--- |
+| Sisa ruang kosong `15`% | term `DiskPercent >= 85` (`used = 100 − free`) |
+| Masa penyimpanan `14` hari | term `StartDateTime < <sekarang − 14 hari>` |
+| Storage `NewStorage` (Id 2) | term `StorageId = 2` |
+| **Seluruh Storage** | term `StorageId` **tidak ditulis** |
+| Selalu | `Archived = 0`, `EndDateTime IS NOT NULL`, `Locked = 0` |
+
+> **Batas retensi yang disampaikan apa adanya:** ZoneMinder tidak punya term
+> "umur rekaman". `Query_json` hanya menyimpan perbandingan **statis**, jadi
+> tanggal potong retensi akan basi bila dibiarkan. Karena itu dashboard
+> menulis ulang tanggal tersebut setiap kali aturan **disimpan**, **dijalankan**,
+> atau **halamannya dibuka** (`refresh_retention()` di `zm_filters.py`). Pilihan
+> *Murni term ZoneMinder* tetap disediakan bagi yang ingin tanggal beku, dengan
+> peringatan di halaman bahwa tanggalnya harus disegarkan manual.
+>
+> Pilihan strategi itu **tidak** ditulis ke `Query_json` (kolom itu hanya boleh
+> berisi kriteria yang dipahami ZoneMinder). Strategi disimpan di sidecar
+> dashboard `data/filter_rule_meta.json`, sehingga aturan berstrategi *Murni
+> term ZoneMinder* benar-benar tidak disegarkan — pilihan operator tidak
+> dibatalkan diam-diam.
+
+**Arti pemilihan target storage:**
+
+- **Satu storage tertentu** → filter diberi term `StorageId = <Id>`. Ambang
+  `DiskPercent` dihitung dari storage itu, sehingga penghapusan hanya terpicu
+  ketika storage tersebut menipis.
+- **Seluruh Storage** → term `StorageId` **dihapus**. Kriteria berlaku tanpa
+  mengikat satu storage.
+
+> **Penting dan sengaja ditampilkan di halaman (kotak peringatan kuning):**
+> tanpa term `StorageId`, `Filter::tree()` di `Filter.pm` mengganti
+> `DiskPercent` dengan pemakaian storage ber-**Id terkecil** (di server ini
+> `Default`, Id 1). Jadi "Seluruh Storage" berarti "tidak mengikat satu
+> storage", bukan "mengukur semua storage sekaligus" — `NewStorage` yang
+> menipis **tidak** akan memicu penghapusan saat mode ini dipakai. Untuk
+> menjaga storage tertentu secara tepat, pilih storage itu secara eksplisit.
+> Halaman menyebut nama storage yang benar-benar diukur pada kartu ringkasan.
+
+**Pratinjau dihitung bagaimana:** `zm_filters.py` membaca term filter
+(`Archived`, `EndDateTime`, `StartDateTime`, `StorageId`, `MonitorId`,
+`DiskSpace`) lalu menerjemahkannya menjadi `SELECT` agregat atas tabel
+`Events` — satu query untuk `COUNT`, `SUM(DiskSpace)`, dan `MIN/MAX
+(StartDateTime)`. Rekaman `Locked` selalu dikecualikan, sama seperti perilaku
+`zmfilter.pl` dan tombol *Jalankan Sekali*. Term yang tidak dapat diterjemahkan
+(mis. kolom `Notes`) **dilaporkan** di halaman, tidak diam-diam diabaikan.
+
+**Batas yang disampaikan apa adanya:**
+
+1. ZoneMinder 1.38.6 tidak punya REST API untuk tabel `Filters`
+   (`GET /zm/api/filters.json` → **404**), jadi filter dibaca/ditulis lewat
+   database — memakai kredensial yang sama dengan service `zoneminder`.
+2. *Jalankan Sekali* mengeksekusi aturan purge mana pun (bukan hanya
+   `PurgeWhenFull`) lewat jalur ZoneMinder `Event::delete()`,
+   `DELETE /zm/api/events/<Id>.json` — file rekaman, `Frames`, `Stats`, dan
+   baris `Events` ikut bersih. Filter yang `AutoDelete = 0` (mis.
+   `Update DiskSpace`) ditolak dengan pesan jelas, karena menghapus lewat
+   filter itu akan salah arti.
+3. Tombol *Perbarui Disk Space* menyegarkan angka pemakaian dari ZoneMinder
+   dan melaporkan status filter `Update DiskSpace`. ZM-lah yang menghitung
+   ulang ukuran tiap rekaman (butuh akses folder event), bukan container
+   dashboard.
+
+**Endpoint baru (semuanya di balik sesi dashboard 9443):**
+
+| Endpoint | Fungsi |
+| :--- | :--- |
+| `POST /api/filters/rule` | Susun kriteria dari isian form tanpa menyimpan (validasi + terjemahan) |
+| `POST /api/filters/rule/preview` | *Cek Target* langsung dari isian form (belum tersimpan) |
+| `POST /api/filters/rule/save` | Buat baru (`filter_id: null`) atau perbarui aturan, `AutoDelete = 1` |
+| `POST /api/filters/rule/delete` | Hapus definisi aturan (butuh konfirmasi `DELETE`) |
+| `POST /api/filters/rule/refresh` | Tulis ulang tanggal potong retensi agar tidak basi |
+| `POST /api/filters/run-once` | **Simpan isian form lebih dulu**, lalu jalankan aturan itu sekali (konfirmasi `DELETE`), sehingga yang dieksekusi selalu sama dengan yang tampil di modal konfirmasi |
+
+**Verifikasi tanpa Docker:** `python3 html_dashboard/_verify_zm_filters.py`
+(267 pemeriksaan) bersama `python3 html_dashboard/_verify_zm_purge.py`
+(62 pemeriksaan) memakai skema database asli ZM 1.38.6.
+
+---
+
 ## 🔐 Keamanan & Berkas yang Diabaikan Git (.gitignore)
 
 Untuk memastikan kredensial pribadi dan data CCTV aman saat proyek disimpan di GitHub, berkas `.gitignore` telah dikonfigurasi untuk **tidak pernah mengunggah berkas sensitif berikut**:
@@ -369,7 +546,8 @@ zoneminder_cc/
 │   ├── Dockerfile             # Dockerfile service CCTV Health Checker
 │   └── main.py                # Core Python penguji RTSP & auto-switch fungsi ZM
 ├── data/
-│   └── .gitkeep               # Direktori runtime (log json & config diabaikan git)
+│   ├── .gitkeep               # Direktori runtime (log json & config diabaikan git)
+│   └── purge_audit.jsonl      # Jejak tindakan Auto-Purge (dibuat saat dipakai)
 ├── html_dashboard/
 │   ├── Dockerfile             # Dockerfile web interface dashboard
 │   ├── app.py                 # Backend Flask proxy API ZoneMinder & kontrol checker
@@ -379,7 +557,13 @@ zoneminder_cc/
 │   ├── burst.html             # Pendaftaran massal via Quick Paste RTSP & Excel
 │   ├── wall.html              # Wall Dashboard: pemilihan kamera / multi-group
 │   ├── wall_view.html         # Wall Dashboard: grid live kamera (grid, rasio, FPS)
-│   ├── requirements.txt       # Dependencies Python (Flask, Waitress)
+│   ├── auto_purge.html        # Tab Auto-Purge & Storage (aturan purge + sisa disk)
+│   ├── filters.html           # Tab Filter: form aturan purge (storage + free space/retensi)
+│   ├── zm_purge.py            # Logika filter PurgeWhenFull (DB Filters) + status disk
+│   ├── zm_filters.py          # Aturan purge: build/save/run + sidecar strategi + pratinjau Events
+│   ├── _verify_zm_purge.py    # Uji zm_purge.py dengan DB palsu + ZM API nyata
+│   ├── _verify_zm_filters.py  # Uji zm_filters.py (267 pemeriksaan, DB palsu skema asli)
+│   ├── requirements.txt       # Dependencies Python (Flask, Waitress, PyMySQL)
 ├── zm-conf/
 │   ├── Dockerfile             # Image turunan ZM 1.38.6 (base resmi) + tuning Apache
 │   ├── db-tuning.cnf          # Tuning MariaDB untuk service db (buffer pool, koneksi, flush)

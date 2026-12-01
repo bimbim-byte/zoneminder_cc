@@ -254,6 +254,8 @@
         { href: '/add_camera.html',  label: 'Tambah Kamera',     icon: '&#10133;' },
         { href: '/burst.html',       label: 'Burst Add',         icon: '&#128640;' },
         { href: '/status.html',      label: 'Status Server',     icon: '&#128202;' },
+        { href: '/auto-purge',       label: 'Auto-Purge',        icon: '&#129529;' },
+        { href: '/filter',           label: 'Filter',            icon: '&#128269;' },
         { href: '/checker.html',     label: 'Health Checker',    icon: '&#9878;&#65039;' },
         { href: '/settings',         label: 'Pengaturan',        icon: '&#9881;&#65039;' }
     ];
@@ -384,7 +386,9 @@
         NAV.forEach(function (item) {
             var active = (item.href === here)
                 || (item.href === '/status.html' && here === '/status')
-                || (item.href === '/checker.html' && here === '/checker');
+                || (item.href === '/checker.html' && here === '/checker')
+                || (item.href === '/auto-purge' && here === '/auto-purge.html')
+                || (item.href === '/filter' && here === '/filter.html');
             var cls = active ? ' class="active"' : '';
             html += '<a href="' + item.href + '"' + cls + '>' + item.icon + ' ' + item.label + '</a>';
         });

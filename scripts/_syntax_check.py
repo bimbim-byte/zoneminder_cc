@@ -33,6 +33,10 @@ PAGES = [
     "burst.html",
     "settings.html",
     "login.html",
+    # Halaman tab Auto-Purge: HTML statis, dilayani send_from_directory.
+    "auto_purge.html",
+    # Halaman tab Filter: pengelola filter ZoneMinder (storage + pratinjau).
+    "filters.html",
 ]
 
 # login.html dirender Flask, jadi boleh berisi placeholder Jinja.
